@@ -9,8 +9,8 @@ import { IntentScoring } from '../sections/IntentScoring';
 import { LivePreview } from '../sections/LivePreview';
 import { SubredditsTable } from '../sections/SubredditsTable';
 import { Pricing } from '../sections/Pricing';
-import { Faq } from '../sections/FAQ';
-import { FinalCta } from '../sections/FinalCTA';
+import { Faq } from '../sections/Faq';
+import { FinalCta } from '../sections/FinalCta';
 import { Footer } from '../sections/Footer';
 import { AuthModal } from '../components/AuthModal';
 

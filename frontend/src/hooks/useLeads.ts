@@ -73,6 +73,7 @@ export function useLeads() {
 
   // ── Fetch counts ───────────────────────────────────────────────────────────
   const fetchCounts = useCallback(async () => {
+    if (!supabase) return;
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const user = session?.user;
@@ -94,6 +95,7 @@ export function useLeads() {
 
   // ── Fetch leads ────────────────────────────────────────────────────────────
   const fetchLeads = useCallback(async (silent: boolean | unknown = false) => {
+    if (!supabase) return;
     const isSilent = silent === true;
     if (!isSilent) setLoading(true);
     setError(null);
@@ -142,6 +144,7 @@ export function useLeads() {
 
   // ── Realtime subscription ──────────────────────────────────────────────────
   useEffect(() => {
+    if (!supabase) return;
     const channel = supabase
       .channel('schema-db-changes')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, payload => {
@@ -169,7 +172,7 @@ export function useLeads() {
       })
       .subscribe();
 
-    return () => { supabase.removeChannel(channel); };
+    return () => { supabase!.removeChannel(channel); };
   }, [addToast, currentView, fetchCounts]);
 
   // ── Mutations ──────────────────────────────────────────────────────────────
@@ -184,6 +187,7 @@ export function useLeads() {
     });
 
     try {
+      if (!supabase) return;
       await supabase.from('posts').update({ status: nextStatus }).eq('post_id', postId);
       fetchCounts();
     } catch { fetchLeads(); }
@@ -207,6 +211,7 @@ export function useLeads() {
     });
 
     try {
+      if (!supabase) return;
       await supabase.from('posts').update({ status: nextStatus }).eq('post_id', postId);
       fetchCounts();
     } catch { fetchLeads(); }

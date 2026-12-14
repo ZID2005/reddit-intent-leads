@@ -75,6 +75,26 @@ SCHEDULER_VALID_INTERVALS: tuple[int, ...] = (1, 3, 6, 12, 24)
 # Port the FastAPI scheduler HTTP server listens on.
 SCHEDULER_API_PORT: int = int(os.getenv("SCHEDULER_API_PORT", "8000"))
 
+# ---------------------------------------------------------------------------
+# Reddit RSS Collector Settings
+# ---------------------------------------------------------------------------
+RSS_MAX_RETRIES: int = int(os.getenv("RSS_MAX_RETRIES", "3"))
+RSS_INITIAL_BACKOFF: float = float(os.getenv("RSS_INITIAL_BACKOFF", "10.0"))
+RSS_MAX_BACKOFF: float = float(os.getenv("RSS_MAX_BACKOFF", "90.0"))
+RSS_SUBREDDITS_PER_RUN: int = int(os.getenv("RSS_SUBREDDITS_PER_RUN", "5"))
+RSS_COOLDOWN_MINUTES: int = int(os.getenv("RSS_COOLDOWN_MINUTES", "120"))
+
+# ---------------------------------------------------------------------------
+# Resend Email & OTP Settings
+# ---------------------------------------------------------------------------
+RESEND_API_KEY: str = os.getenv("RESEND_API_KEY", "")
+RESEND_FROM_EMAIL: str = os.getenv("RESEND_FROM_EMAIL", "onboarding@resend.dev")
+OTP_EXPIRY_MINUTES: int = int(os.getenv("OTP_EXPIRY_MINUTES", "10"))
+OTP_MAX_ATTEMPTS: int = int(os.getenv("OTP_MAX_ATTEMPTS", "5"))
+OTP_MAX_RESENDS: int = int(os.getenv("OTP_MAX_RESENDS", "3"))
+
+
+
 
 # ---------------------------------------------------------------------------
 # Startup validation (Fail fast)

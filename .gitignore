@@ -14,7 +14,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
 parts/
 sdist/
@@ -167,5 +167,26 @@ reddit_posts.json
 
 # Local project-scoped binaries
 .bin/
+
+# Extra env-file variants (keep templates)
+.env.*
+!.env.example
+
+# Private keys / certificates
+*.pem
+*.key
+*.p12
+
+# Node / frontend (safety net in case installs happen at root)
+node_modules/
+*.tsbuildinfo
+.vite/
+
+# Deployment tool folders
+.vercel/
+.netlify/
+
+# Linters
+.ruff_cache/
 
 

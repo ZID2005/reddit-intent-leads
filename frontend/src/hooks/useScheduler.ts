@@ -105,6 +105,7 @@ export function useScheduler() {
 
   // ── Fetch run history from Supabase (read-only, anon key) ─────────────────
   const fetchHistory = useCallback(async () => {
+    if (!supabase) return;
     try {
       const { data } = await supabase
         .from('scheduler_runs')
@@ -122,6 +123,7 @@ export function useScheduler() {
 
   // ── Realtime subscription for scheduler_runs inserts ─────────────────────
   useEffect(() => {
+    if (!supabase) return;
     const channel = supabase
       .channel('scheduler-runs-changes')
       .on(
@@ -135,9 +137,10 @@ export function useScheduler() {
       .subscribe();
 
     return () => {
-      supabase.removeChannel(channel);
+      supabase!.removeChannel(channel);
     };
   }, [fetchHistory, fetchStatus]);
+
 
   // ── Initial load + polling ────────────────────────────────────────────────
   useEffect(() => {

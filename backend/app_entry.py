@@ -11,6 +11,7 @@ from backend.scheduler import app, SCHEDULER_API_PORT, scheduler, get_supabase, 
 from backend.outreach_router import router as outreach_router
 from backend.subscription_router import router as subscription_router
 from backend.payment_router import router as payment_router
+from backend.auth_router import router as auth_router
 from backend.config import GROQ_API_KEY
 import time
 
@@ -27,6 +28,11 @@ app.include_router(subscription_router)
 # Include the payment router
 logger.info("Registering Razorpay payment router...")
 app.include_router(payment_router)
+
+# Include the auth router
+logger.info("Registering Resend OTP auth router...")
+app.include_router(auth_router)
+
 
 # Remove the old health route from scheduler.py to prevent clash
 app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) != "/health"]
@@ -62,8 +68,32 @@ async def detailed_health(request: Request):
     # 3. Check Groq configuration
     groq_configured = bool(GROQ_API_KEY and GROQ_API_KEY.strip())
     
+    # 4. Check Reddit RSS Collector metrics and cooldowns
+    from backend.rss_collector import METRICS, SUBREDDITS, get_subreddit_state
+    from datetime import datetime as _dt, timezone as _tz
+    
+    cooldown_subs = []
+    now_time = time.time()
+    for sub in SUBREDDITS:
+        state = get_subreddit_state(sub)
+        if state.cooldown_until and now_time < state.cooldown_until:
+            cooldown_subs.append(sub)
+            
+    success_rate = 0.0
+    if METRICS.rss_requests > 0:
+        success_rate = METRICS.rss_successes / METRICS.rss_requests
+        
+    reddit_healthy = True
+    if len(cooldown_subs) == len(SUBREDDITS):
+        reddit_healthy = False
+        
+    rate_limited = (METRICS.count_429 > 0) or (len(cooldown_subs) > 0)
+    last_success_str = None
+    if METRICS.last_successful_fetch:
+        last_success_str = _dt.fromtimestamp(METRICS.last_successful_fetch, _tz.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    
     return {
-        "status": "healthy" if db_connected and sched_running else "degraded",
+        "status": "healthy" if db_connected and sched_running and reddit_healthy else "degraded",
         "scheduler": {
             "running": sched_running,
             "next_run": next_run_str,
@@ -75,8 +105,16 @@ async def detailed_health(request: Request):
         "groq": {
             "configured": groq_configured
         },
+        "reddit": {
+            "healthy": reddit_healthy,
+            "success_rate": success_rate,
+            "cooldown_subreddits": cooldown_subs,
+            "last_success": last_success_str,
+            "rate_limited": rate_limited
+        },
         "uptime_seconds": uptime
     }
+
 
 @app.get("/health/live")
 @limiter.limit("60/minute")

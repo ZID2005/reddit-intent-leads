@@ -24,4 +24,9 @@ slowapi>=0.1.9            # Rate limiting for FastAPI endpoints
 # Payments dependency
 razorpay==2.0.1
 
+# Transactional Email
+resend==2.4.0
+email-validator>=2.0.0
+
+
 

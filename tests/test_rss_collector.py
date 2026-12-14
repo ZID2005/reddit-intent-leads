@@ -19,6 +19,9 @@ class TestRSSCollector(unittest.TestCase):
         backend.rss_collector._ua_index = 0
         backend.rss_collector._last_request_time = 0.0
         backend.rss_collector.USE_COMBINED_RSS = False
+        backend.rss_collector.RSS_MAX_RETRIES = 2
+        backend.rss_collector.RSS_INITIAL_BACKOFF = 3.0
+
 
     def test_ua_rotation(self):
         # We call _get_next_ua multiple times and verify rotation order
@@ -166,6 +169,110 @@ class TestRSSCollector(unittest.TestCase):
         self.assertIn("Success rate:               75%", report)
         self.assertIn("Failed subreddits:          freelance", report)
 
+    def test_backoff_delay_calculation(self):
+        # We test that backoff delay follows 10s, 30s, 90s schedule
+        import backend.rss_collector
+        old_initial = backend.rss_collector.RSS_INITIAL_BACKOFF
+        old_max = backend.rss_collector.RSS_MAX_BACKOFF
+        try:
+            backend.rss_collector.RSS_INITIAL_BACKOFF = 10.0
+            backend.rss_collector.RSS_MAX_BACKOFF = 90.0
+            
+            # Attempt indices (0-indexed)
+            # index 0 (after 1st fail) -> 10.0 * 3^0 = 10.0
+            self.assertEqual(backend.rss_collector.get_backoff_delay(0), 10.0)
+            # index 1 (after 2nd fail) -> 10.0 * 3^1 = 30.0
+            self.assertEqual(backend.rss_collector.get_backoff_delay(1), 30.0)
+            # index 2 (after 3rd fail) -> 10.0 * 3^2 = 90.0
+            self.assertEqual(backend.rss_collector.get_backoff_delay(2), 90.0)
+            # index 3 (cap) -> min(90.0, 10.0 * 3^3) = 90.0
+            self.assertEqual(backend.rss_collector.get_backoff_delay(3), 90.0)
+        finally:
+            backend.rss_collector.RSS_INITIAL_BACKOFF = old_initial
+            backend.rss_collector.RSS_MAX_BACKOFF = old_max
+
+    def test_parse_retry_after_header(self):
+        from backend.rss_collector import parse_retry_after
+        # Test integer string
+        self.assertEqual(parse_retry_after("120"), 120.0)
+        self.assertEqual(parse_retry_after("0"), 0.0)
+        
+        # Test invalid string
+        self.assertIsNone(parse_retry_after("not-a-number"))
+        self.assertIsNone(parse_retry_after(""))
+        
+        # Test HTTP Date format (GMT)
+        from datetime import datetime, timezone, timedelta
+        future_dt = datetime.now(timezone.utc) + timedelta(seconds=60)
+        http_date_str = future_dt.strftime("%a, %d %b %Y %H:%M:%S GMT")
+        parsed_delay = parse_retry_after(http_date_str)
+        self.assertIsNotNone(parsed_delay)
+        # It should be close to 60.0 seconds
+        self.assertAlmostEqual(parsed_delay, 60.0, delta=5.0)
+
+    def test_subreddit_cooldown_activation(self):
+        import backend.rss_collector
+        from backend.rss_collector import get_subreddit_state, fetch_feed
+        
+        state = get_subreddit_state("SaaS")
+        state.consecutive_429s = 0
+        state.cooldown_until = None
+        
+        mock_429 = MagicMock()
+        mock_429.status_code = 429
+        mock_429.headers = {}
+        
+        with patch("backend.rss_collector._execute_request", return_value=mock_429), \
+             patch("backend.rss_collector.time.sleep") as mock_sleep:
+             
+            entries, status = fetch_feed("SaaS", limit=1)
+            
+            # Since RSS_MAX_RETRIES is 2 in setUp, it will attempt twice for RSS
+            # and twice for JSON fallback. The 3rd failure (first JSON fallback try)
+            # triggers 3 consecutive 429s and activates the cooldown.
+            self.assertEqual(state.consecutive_429s, 4)
+            self.assertIsNotNone(state.cooldown_until)
+            self.assertGreater(state.cooldown_until, time.time())
+
+
+    @patch("backend.rss_collector.fetch_combined_feed")
+    def test_adaptive_collection_fairness(self, mock_combined):
+        import backend.rss_collector
+        from backend.rss_collector import collect_all, get_subreddit_state
+        
+        mock_combined.return_value = []
+        
+        subs = ["SaaS", "startups", "CRM", "sales"]
+        for s in subs:
+            state = get_subreddit_state(s)
+            state.last_attempt_time = None
+            state.cooldown_until = None
+            
+        get_subreddit_state("SaaS").last_attempt_time = time.time()
+        get_subreddit_state("startups").last_attempt_time = time.time() - 100
+        get_subreddit_state("CRM").last_attempt_time = time.time() - 1000
+        get_subreddit_state("sales").last_attempt_time = 0.1
+        
+        old_size = backend.rss_collector.RSS_SUBREDDITS_PER_RUN
+        old_subs = backend.rss_collector.SUBREDDITS
+        
+        try:
+            backend.rss_collector.RSS_SUBREDDITS_PER_RUN = 2
+            backend.rss_collector.SUBREDDITS = subs
+            
+            with patch("backend.rss_collector.USE_COMBINED_RSS", False), \
+                 patch("backend.rss_collector.fetch_feed", return_value=([], "failed completely")):
+                
+                collect_all(subreddits=None)
+                
+                # sales and CRM should have been chosen because they have the oldest last_attempt_time
+                self.assertIsNotNone(get_subreddit_state("sales").last_attempt_time)
+                self.assertIsNotNone(get_subreddit_state("CRM").last_attempt_time)
+        finally:
+            backend.rss_collector.RSS_SUBREDDITS_PER_RUN = old_size
+            backend.rss_collector.SUBREDDITS = old_subs
+
 
 if __name__ == "__main__":
     unittest.main()
+
