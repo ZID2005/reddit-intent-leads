@@ -10,8 +10,9 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useIntelligence } from '../hooks/useIntelligence';
+import { useValidationAndAlerts } from '../hooks/useValidationAndAlerts';
 
-type TabKey = 'opportunities' | 'signals' | 'alternatives';
+type TabKey = 'opportunities' | 'signals' | 'alternatives' | 'validation' | 'alerts';
 
 function scoreBadge(label: string, value: number | null) {
   return (
@@ -40,6 +41,13 @@ export function IntelligencePage() {
     rebuildClusters,
     toggleSaveCluster,
   } = useIntelligence();
+  const va = useValidationAndAlerts();
+  const [hypothesis, setHypothesis] = useState('');
+  const [interviewNotes, setInterviewNotes] = useState('');
+  const [testType, setTestType] = useState('interview');
+  const [commitment, setCommitment] = useState('none');
+  const [consentChecked, setConsentChecked] = useState(true);
+  const [formMsg, setFormMsg] = useState<string | null>(null);
 
   return (
     <div className="min-h-screen bg-[#070708] text-white font-sans px-4 py-6 md:px-8 select-text">
@@ -90,6 +98,8 @@ export function IntelligencePage() {
               { key: 'opportunities', label: `Opportunities (${opportunities.length})` },
               { key: 'signals', label: `Signals (${signals.length})` },
               { key: 'alternatives', label: `Alternatives (${alternatives.length})` },
+              { key: 'validation', label: `Validation (${va.tests.length})` },
+              { key: 'alerts', label: 'Telegram Alerts' },
             ] as const
           ).map(tab => (
             <button
@@ -424,6 +434,207 @@ export function IntelligencePage() {
                 </div>
               </article>
             ))}
+          </section>
+        )}
+
+        {/* VALIDATION TAB */}
+        {activeTab === 'validation' && (
+          <section className="space-y-5">
+            <form
+              onSubmit={async e => {
+                e.preventDefault();
+                if (!hypothesis.trim()) return;
+                setFormMsg(null);
+                try {
+                  await va.createTest({
+                    hypothesis: hypothesis.trim(),
+                    test_type: testType,
+                    interview_notes: interviewNotes.trim(),
+                    buyer_commitment: commitment,
+                    cluster_id: opportunities[0]?.id ?? null,
+                    consent_confirmed: consentChecked,
+                  });
+                  setHypothesis('');
+                  setInterviewNotes('');
+                  setFormMsg('Validation test recorded.');
+                } catch (err: unknown) {
+                  setFormMsg(err instanceof Error ? err.message : 'Failed to save test.');
+                }
+              }}
+              className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 space-y-3"
+            >
+              <h2 className="text-sm font-semibold text-white">New Validation Hypothesis / Experiment</h2>
+              <input
+                value={hypothesis}
+                onChange={e => setHypothesis(e.target.value)}
+                placeholder="e.g., Small design studios will pay $39/mo for zero-login client approvals"
+                className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder:text-white/30"
+              />
+              <textarea
+                value={interviewNotes}
+                onChange={e => setInterviewNotes(e.target.value)}
+                rows={2}
+                placeholder="Consented interview/experiment notes (avoid unnecessary personal details)"
+                className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder:text-white/30"
+              />
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <select
+                  value={testType}
+                  onChange={e => setTestType(e.target.value)}
+                  className="bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-white"
+                >
+                  <option value="interview">interview</option>
+                  <option value="landing_page">landing_page</option>
+                  <option value="concierge">concierge</option>
+                  <option value="pilot">pilot</option>
+                  <option value="pricing_test">pricing_test</option>
+                </select>
+                <select
+                  value={commitment}
+                  onChange={e => setCommitment(e.target.value)}
+                  className="bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-white"
+                >
+                  <option value="none">no commitment</option>
+                  <option value="interest">interest</option>
+                  <option value="meeting_booked">meeting booked</option>
+                  <option value="letter_of_intent">letter of intent</option>
+                  <option value="paid_pilot">paid pilot</option>
+                </select>
+                <label className="inline-flex items-center gap-1.5 text-white/60 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={consentChecked}
+                    onChange={e => setConsentChecked(e.target.checked)}
+                    className="accent-[#C6FF34]"
+                  />
+                  Consent confirmed
+                </label>
+                <button
+                  type="submit"
+                  className="ml-auto px-4 py-1.5 rounded-lg bg-[#C6FF34] text-black font-mono text-xs font-semibold hover:bg-[#b8f028] cursor-pointer"
+                >
+                  Save Experiment
+                </button>
+              </div>
+              {formMsg && <div className="text-xs font-mono text-[#C6FF34]">{formMsg}</div>}
+            </form>
+
+            <div className="space-y-3">
+              {va.tests.map(t => (
+                <article key={t.id} className="bg-white/[0.03] border border-white/10 rounded-xl p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div>
+                      <div className="flex items-center gap-2 text-[10px] font-mono uppercase mb-1">
+                        <span className="px-2 py-0.5 rounded bg-white/10 text-white/80">{t.test_type}</span>
+                        <span className="px-2 py-0.5 rounded bg-[#C6FF34]/15 text-[#C6FF34] border border-[#C6FF34]/30">
+                          {t.decision}
+                        </span>
+                        <span className="text-white/50">commitment: {t.buyer_commitment}</span>
+                      </div>
+                      <h3 className="text-sm font-semibold text-white">{t.hypothesis}</h3>
+                    </div>
+                    <div className="flex gap-1.5 text-[10px] font-mono">
+                      {(['go', 'iterate', 'no_go', 'parked'] as const).map(dec => (
+                        <button
+                          key={dec}
+                          onClick={() => va.updateDecision(t.id, dec, `Updated to ${dec} from workspace`)}
+                          className="px-2 py-1 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-white/70 cursor-pointer"
+                        >
+                          {dec}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {t.interview_notes && <p className="text-xs text-white/60">{t.interview_notes}</p>}
+                  <div className="text-[11px] font-mono text-white/40">
+                    History entries: {t.decision_history.length}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ALERTS TAB */}
+        {activeTab === 'alerts' && (
+          <section className="space-y-4">
+            {va.prefs && (
+              <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <h2 className="text-base font-semibold text-white">Opt-in Telegram Alert Preferences</h2>
+                    <p className="text-xs text-white/50">
+                      Link via a short-lived one-time code — bot tokens and secrets stay strictly server-side.
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-mono uppercase border ${
+                      va.prefs.telegram_linked
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        : 'bg-white/5 text-white/50 border-white/10'
+                    }`}
+                  >
+                    {va.prefs.telegram_linked ? 'Linked' : 'Not linked'}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <select
+                    value={va.prefs.frequency}
+                    onChange={e =>
+                      va.savePrefs({ frequency: e.target.value as 'instant' | 'daily' | 'weekly' })
+                    }
+                    className="bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-white"
+                  >
+                    <option value="instant">instant</option>
+                    <option value="daily">daily digest</option>
+                    <option value="weekly">weekly digest</option>
+                  </select>
+                  <button
+                    onClick={() => va.savePrefs({ paused: !va.prefs!.paused })}
+                    className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 cursor-pointer"
+                  >
+                    {va.prefs.paused ? 'Resume Alerts' : 'Pause Alerts'}
+                  </button>
+                  <button
+                    onClick={va.generateLinkCode}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#C6FF34] text-black font-mono font-semibold hover:bg-[#b8f028] cursor-pointer"
+                  >
+                    Generate Link Code
+                  </button>
+                </div>
+
+                {va.linkCommand && (
+                  <div className="bg-black/50 border border-[#C6FF34]/30 rounded-lg px-3 py-2 text-xs font-mono text-[#C6FF34]">
+                    Send this one-time command to your SignalRadar Telegram bot (expires in 10m):{' '}
+                    <strong className="text-white">{va.linkCommand}</strong>
+                  </div>
+                )}
+
+                <div className="text-xs text-white/50 font-mono">
+                  Timezone: {va.prefs.timezone} · Quiet hours: {va.prefs.quiet_hours_start ?? 'off'}–{va.prefs.quiet_hours_end ?? 'off'} · Min relevance: {va.prefs.min_relevance} · Min intent: {va.prefs.min_purchase_intent}
+                </div>
+              </div>
+            )}
+
+            <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 space-y-2.5">
+              <h3 className="text-sm font-semibold text-white">Delivery Outbox Audit ({va.outbox.length})</h3>
+              {va.outbox.length === 0 ? (
+                <p className="text-xs text-white/40">No alerts queued yet.</p>
+              ) : (
+                va.outbox.map(item => (
+                  <div key={item.id} className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-xs flex justify-between gap-3">
+                    <div>
+                      <div className="text-white/80">{item.summary_text}</div>
+                      <div className="text-[10px] font-mono text-white/40">{item.signal_key}</div>
+                    </div>
+                    <span className="text-[10px] font-mono uppercase text-[#C6FF34] shrink-0">
+                      {item.status}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
           </section>
         )}
       </div>

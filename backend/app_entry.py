@@ -14,6 +14,7 @@ from backend.subscription_router import router as subscription_router
 from backend.payment_router import router as payment_router
 from backend.auth_router import router as auth_router
 from backend.intelligence_router import router as intelligence_router
+from backend.validation_router import validation_router, notifications_router
 from backend.config import GROQ_API_KEY
 import time
 
@@ -38,6 +39,11 @@ app.include_router(auth_router)
 # Include SignalRadar 2.0 intelligence router (Phase 3)
 logger.info("Registering SignalRadar 2.0 intelligence router...")
 app.include_router(intelligence_router)
+
+# Include SignalRadar 2.0 validation & opt-in Telegram routers (Phase 4)
+logger.info("Registering SignalRadar 2.0 validation & notifications routers...")
+app.include_router(validation_router)
+app.include_router(notifications_router)
 
 
 # Remove the old health route from scheduler.py to prevent clash
