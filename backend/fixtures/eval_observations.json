@@ -1,0 +1,74 @@
+[
+  {
+    "external_id": "eval-001",
+    "source_type": "synthetic",
+    "title": "Need a client approval tool with budget this quarter",
+    "body": "We lose 4 hours every week chasing client sign-off and have $40/month approved for a Figma-friendly tool before January.",
+    "expected_buying_intent": true,
+    "expected_counterevidence": false,
+    "expected_null_dimensions": []
+  },
+  {
+    "external_id": "eval-002",
+    "source_type": "interview",
+    "title": "Spreadsheet version confusion",
+    "body": "Clients reply to outdated PDF attachments and we have to redo layouts, which wastes an entire afternoon each sprint.",
+    "expected_buying_intent": false,
+    "expected_counterevidence": false,
+    "expected_null_dimensions": ["urgency", "purchase_intent"]
+  },
+  {
+    "external_id": "eval-003",
+    "source_type": "synthetic",
+    "title": "Email approvals work fine for our studio",
+    "body": "Our 4-person team uses plain email threads and numbered PDFs and we would not pay for another review portal.",
+    "expected_buying_intent": false,
+    "expected_counterevidence": true,
+    "expected_null_dimensions": ["pain_severity", "urgency", "purchase_intent"]
+  },
+  {
+    "external_id": "eval-004",
+    "source_type": "support",
+    "title": "Trello lacks sign-off timestamps",
+    "body": "Customer switched away from Trello checklists because there was no audit trail proving who approved the final file.",
+    "expected_buying_intent": false,
+    "expected_counterevidence": false,
+    "expected_null_dimensions": ["urgency", "purchase_intent"]
+  },
+  {
+    "external_id": "eval-005",
+    "source_type": "synthetic",
+    "title": "Favorite design keyboard shortcuts?",
+    "body": "Just swapping quick tips on shortcuts — no workflow issue or tool search here.",
+    "expected_buying_intent": false,
+    "expected_counterevidence": false,
+    "expected_null_dimensions": ["pain_severity", "urgency", "purchase_intent"]
+  },
+  {
+    "external_id": "eval-006",
+    "source_type": "survey",
+    "title": "Evaluating Frame.io vs lighter guest links",
+    "body": "Must pick a proofing tool before our client kickoff next Monday; clients refuse to create accounts.",
+    "expected_buying_intent": true,
+    "expected_counterevidence": false,
+    "expected_null_dimensions": []
+  },
+  {
+    "external_id": "eval-007",
+    "source_type": "synthetic",
+    "title": "Ambiguous agency update",
+    "body": "Things have been hectic lately with client projects wrapping up for the year.",
+    "expected_buying_intent": false,
+    "expected_counterevidence": false,
+    "expected_null_dimensions": ["pain_severity", "urgency", "purchase_intent"]
+  },
+  {
+    "external_id": "eval-008",
+    "source_type": "interview",
+    "title": "Notion handoff missed legal copy",
+    "body": "Two clients missed legal disclaimers in Notion before print approval, causing a costly reprint.",
+    "expected_buying_intent": false,
+    "expected_counterevidence": false,
+    "expected_null_dimensions": ["urgency", "purchase_intent"]
+  }
+]
