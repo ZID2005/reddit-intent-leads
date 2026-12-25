@@ -61,7 +61,7 @@ SCHEDULER_RUNS_TABLE: str = "scheduler_runs"
 # Groq / AI scorer
 # ---------------------------------------------------------------------------
 GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
-GROQ_MODEL: str = "meta-llama/llama-4-scout-17b-16e-instruct"
+GROQ_MODEL: str = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
 
 # ---------------------------------------------------------------------------
 # Scheduler service

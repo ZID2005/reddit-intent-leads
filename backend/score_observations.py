@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from typing import Sequence
 
@@ -33,6 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--limit", type=int, default=10)
     parser.add_argument("--max-tokens", type=int, default=20000)
     parser.add_argument("--model", default=DEFAULT_MODEL_V2)
+    parser.add_argument("--api-url", default=None, help="Optional OpenAI-compatible base/full URL (default: Groq).")
     parser.add_argument("--prompt-version", default=PROMPT_VERSION)
     parser.add_argument("--segment", default=DEFAULT_TARGET_SEGMENT)
     parser.add_argument("--question", default=DEFAULT_TARGET_QUESTION)
@@ -44,10 +46,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     obs_store = SupabaseObservationStore()
     score_store = SupabaseScoreStore()
+    api_key = os.getenv("LLM_API_KEY", "").strip() or GROQ_API_KEY
     scorer = GroqScorerV2(
-        GROQ_API_KEY,
+        api_key,
         model_name=args.model,
         prompt_version=args.prompt_version,
+        api_url=args.api_url,
     )
     run = run_classification_batch(
         obs_store,

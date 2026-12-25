@@ -92,7 +92,7 @@ except ImportError:
 # Constants
 # ---------------------------------------------------------------------------
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
+DEFAULT_MODEL = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
 
 # Only retry on transient errors (429 rate-limit, 5xx server errors).
 # 400 Bad Request is a permanent client error — never retry it.

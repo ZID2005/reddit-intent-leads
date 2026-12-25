@@ -384,6 +384,30 @@ class TestPhase2Scoring(unittest.TestCase):
         self.assertEqual(summary.quote_grounding_rate, 1.0)
         self.assertEqual(summary.ungrounded_claims, 0)
 
+    def test_custom_openai_compatible_url_and_retry_after_header(self):
+        captured_urls = []
+        resp_429 = MagicMock()
+        resp_429.status_code = 429
+        resp_429.headers = {"Retry-After": "12"}
+
+        def _fake_post(url, **kwargs):
+            captured_urls.append(url)
+            return resp_429
+
+        scorer = GroqScorerV2(
+            "alt-key",
+            model_name="openrouter/free-model",
+            api_url="https://openrouter.ai/api/v1",
+            post_fn=_fake_post,
+        )
+        obs = _make_obs("pa-1", "Title", "Body text.")
+        with self.assertRaises(RetryableScoringError) as ctx:
+            scorer.score_observation(obs)
+
+        self.assertEqual(captured_urls, ["https://openrouter.ai/api/v1/chat/completions"])
+        self.assertEqual(ctx.exception.retry_after_seconds, 12)
+        self.assertIn("retry_after=12s", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

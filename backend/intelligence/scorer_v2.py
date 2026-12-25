@@ -34,8 +34,34 @@ from backend.intelligence.schema import (
 from backend.sources.schema import CanonicalObservation
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_MODEL_V2 = os.getenv("GROQ_MODEL_V2", "qwen/qwen3.8-27b")
+DEFAULT_API_URL = os.getenv("LLM_BASE_URL", "").strip()
+DEFAULT_MODEL_V2 = (
+    os.getenv("LLM_MODEL", "").strip()
+    or os.getenv("GROQ_MODEL_V2", "").strip()
+    or "qwen/qwen3.8-27b"
+)
 PROMPT_VERSION = "v2.0.0"
+
+
+def resolve_chat_completions_url(base_or_full_url: str | None = None) -> str:
+    """Resolve an OpenAI-compatible base URL (or full endpoint) to chat/completions."""
+    raw = (base_or_full_url or DEFAULT_API_URL or GROQ_API_URL).strip().rstrip("/")
+    if raw.endswith("/chat/completions"):
+        return raw
+    return f"{raw}/chat/completions"
+
+
+def _parse_retry_after_seconds(headers: Any) -> int | None:
+    if not headers or not hasattr(headers, "get"):
+        return None
+    val = headers.get("Retry-After") or headers.get("retry-after")
+    if val is None:
+        return None
+    try:
+        secs = int(float(str(val).strip()))
+        return max(1, min(3600, secs))
+    except (TypeError, ValueError):
+        return None
 
 DEFAULT_TARGET_SEGMENT = "Independent founders and small product/design teams"
 DEFAULT_TARGET_QUESTION = (
@@ -291,15 +317,17 @@ class GroqScorerV2:
         *,
         model_name: str = DEFAULT_MODEL_V2,
         prompt_version: str = PROMPT_VERSION,
+        api_url: str | None = None,
         max_tokens: int = 900,
         timeout: float = 25.0,
         post_fn: Any | None = None,
     ) -> None:
         if not api_key or not api_key.strip():
-            raise TerminalScoringError("GROQ_API_KEY is missing or empty.")
+            raise TerminalScoringError("LLM API key (GROQ_API_KEY / LLM_API_KEY) is missing or empty.")
         self.api_key = api_key.strip()
         self.model_name = model_name
         self.prompt_version = prompt_version
+        self.api_url = resolve_chat_completions_url(api_url)
         self.max_tokens = max(128, min(1500, max_tokens))
         self.timeout = timeout
         self._post = post_fn or requests.post
@@ -331,29 +359,34 @@ class GroqScorerV2:
 
         try:
             response = self._post(
-                GROQ_API_URL,
+                self.api_url,
                 headers=headers,
                 json=payload,
                 timeout=self.timeout,
             )
         except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
-            raise RetryableScoringError(f"Groq network error: {type(exc).__name__}") from exc
+            raise RetryableScoringError(f"LLM network error: {type(exc).__name__}") from exc
         except requests.exceptions.RequestException as exc:
-            raise RetryableScoringError(f"Groq request error: {type(exc).__name__}") from exc
+            raise RetryableScoringError(f"LLM request error: {type(exc).__name__}") from exc
 
         status = int(getattr(response, "status_code", 0))
         if status in _RETRYABLE_STATUS_CODES:
-            raise RetryableScoringError(f"Groq transient HTTP {status}")
+            retry_after = _parse_retry_after_seconds(getattr(response, "headers", None))
+            suffix = f" (retry_after={retry_after}s)" if retry_after is not None else ""
+            raise RetryableScoringError(
+                f"LLM transient HTTP {status}{suffix}",
+                retry_after_seconds=retry_after,
+            )
         if 400 <= status < 500:
-            raise TerminalScoringError(f"Groq non-retryable HTTP {status}")
+            raise TerminalScoringError(f"LLM non-retryable HTTP {status}")
         if status >= 500 or status == 0:
-            raise RetryableScoringError(f"Groq unexpected HTTP {status}")
+            raise RetryableScoringError(f"LLM unexpected HTTP {status}")
 
         try:
             body = response.json()
             content = body["choices"][0]["message"]["content"]
         except Exception as exc:
-            raise RetryableScoringError("Invalid response envelope from Groq.") from exc
+            raise RetryableScoringError("Invalid response envelope from LLM provider.") from exc
 
         usage = body.get("usage") if isinstance(body, dict) else None
         prompt_tokens = int(usage.get("prompt_tokens", 0)) if isinstance(usage, dict) else 0
