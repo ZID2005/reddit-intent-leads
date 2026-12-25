@@ -19,6 +19,7 @@ from backend.sources.schema import (
 from backend.sources.base import PolicyBlockedError, SourceAdapter
 from backend.sources.fixture_adapter import FixtureAdapter
 from backend.sources.hn_adapter import HackerNewsAdapter, SourceFetchError
+from backend.sources.stackexchange_adapter import StackExchangeAdapter
 from backend.sources.observation_store import (
     InMemoryObservationStore,
     ObservationStore,
@@ -43,6 +44,7 @@ __all__ = [
     "SourceConnectionState",
     "SourceFetchError",
     "SourceType",
+    "StackExchangeAdapter",
     "SupabaseObservationStore",
     "compute_content_fingerprint",
     "compute_retry_backoff_seconds",

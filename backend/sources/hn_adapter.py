@@ -69,6 +69,9 @@ class HackerNewsAdapter(SourceAdapter):
         topic: str | None = None,
         segment_hint: str | None = None,
         hits_per_page: int = 10,
+        exact_phrase: bool = False,
+        restrict_title: bool = False,
+        min_body_chars: int = 0,
         permission_status: PermissionStatus = PermissionStatus.APPROVED,
         enabled: bool = True,
         connection_name: str | None = None,
@@ -82,6 +85,9 @@ class HackerNewsAdapter(SourceAdapter):
         self.topic = topic
         self.segment_hint = segment_hint
         self.hits_per_page = max(1, min(50, int(hits_per_page)))
+        self.exact_phrase = exact_phrase
+        self.restrict_title = restrict_title
+        self.min_body_chars = max(0, int(min_body_chars))
         self.permission_status = permission_status
         self.enabled = enabled
         safe_q = re.sub(r"[^a-z0-9]+", "_", self.query.lower()).strip("_")[:32]
@@ -95,11 +101,18 @@ class HackerNewsAdapter(SourceAdapter):
         limit: int | None = None,
     ) -> tuple[list[dict[str, Any]], str | None]:
         per_page = min(self.hits_per_page, max(1, int(limit))) if limit else self.hits_per_page
+        effective_query = (
+            f'"{self.query}"'
+            if self.exact_phrase and not (self.query.startswith('"') and self.query.endswith('"'))
+            else self.query
+        )
         params: dict[str, Any] = {
-            "query": self.query,
+            "query": effective_query,
             "tags": self.tags,
             "hitsPerPage": per_page,
         }
+        if self.restrict_title:
+            params["restrictSearchableAttributes"] = "title"
         if cursor and str(cursor).strip().isdigit():
             params["numericFilters"] = f"created_at_i>{int(cursor)}"
 
@@ -166,6 +179,8 @@ class HackerNewsAdapter(SourceAdapter):
             body = title
         if not body:
             raise ValueError(f"HN hit {object_id} has no processable text.")
+        if self.min_body_chars and len(body) < self.min_body_chars:
+            raise ValueError(f"HN hit {object_id} text shorter than min_body_chars ({self.min_body_chars}).")
 
         metadata: dict[str, Any] = {}
         if self.topic:

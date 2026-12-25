@@ -25,6 +25,7 @@ class SourceType(str, Enum):
     SURVEY = "survey"
     SUPPORT = "support"
     HACKER_NEWS = "hacker_news"
+    STACK_EXCHANGE = "stack_exchange"
     REDDIT = "reddit"
     X = "x"
     LINKEDIN = "linkedin"

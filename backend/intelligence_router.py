@@ -13,7 +13,11 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from backend.auth_deps import enforce_workspace_access, require_admin_or_verified_user
+from backend.auth_deps import (
+    enforce_workspace_access,
+    get_verified_user_id,
+    require_admin_or_verified_user,
+)
 
 from backend.intelligence.cluster_store import (
     ClusterStore,
@@ -37,6 +41,9 @@ router = APIRouter(prefix="/api/intelligence", tags=["Intelligence v2"])
 # Injectable store/loader hooks so tests run 100% offline with InMemory stores.
 _cluster_store_override: ClusterStore | None = None
 _bundle_loader_override: Any | None = None
+_health_loader_override: Any | None = None
+_workspace_store_override: Any | None = None
+_purge_fn_override: Any | None = None
 
 
 def _get_cluster_store() -> ClusterStore:
@@ -381,3 +388,167 @@ def split_cluster_endpoint(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     return {"original": orig.model_dump(mode="json"), "created": created.model_dump(mode="json")}
+
+
+# ── Workspaces, System Health & Retention Purge (Phase 7) ──────────────────
+
+class CreateWorkspaceRequest(BaseModel):
+    id: str = Field(min_length=2, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    name: str = Field(min_length=2, max_length=120)
+
+
+@router.get("/workspaces")
+def list_workspaces(
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    if _workspace_store_override is not None:
+        items = _workspace_store_override("list", auth_user, None)
+        return {"count": len(items), "items": items}
+    try:
+        from supabase import create_client
+        from backend.config import SUPABASE_KEY, SUPABASE_URL
+
+        client = create_client(SUPABASE_URL, SUPABASE_KEY)
+        if auth_user == "admin_key":
+            rows = client.table("workspaces").select("*").order("created_at", desc=False).execute().data or []
+            return {"count": len(rows), "items": rows}
+        memberships = (
+            client.table("memberships")
+            .select("workspace_id,role")
+            .eq("user_id", auth_user)
+            .execute()
+            .data
+            or []
+        )
+        ws_ids = [m["workspace_id"] for m in memberships]
+        if not ws_ids:
+            return {"count": 0, "items": []}
+        role_map = {m["workspace_id"]: m["role"] for m in memberships}
+        ws_rows = client.table("workspaces").select("*").in_("id", ws_ids).execute().data or []
+        for row in ws_rows:
+            row["role"] = role_map.get(row["id"], "viewer")
+        return {"count": len(ws_rows), "items": ws_rows}
+    except Exception as exc:
+        logger.error("Failed to list workspaces: %s", exc)
+        raise HTTPException(status_code=500, detail="Could not list workspaces.")
+
+
+@router.post("/workspaces")
+def create_workspace(
+    body: CreateWorkspaceRequest,
+    user_id: str = Depends(get_verified_user_id),
+) -> dict[str, Any]:
+    if _workspace_store_override is not None:
+        created = _workspace_store_override("create", user_id, body.model_dump())
+        return created
+    try:
+        from supabase import create_client
+        from backend.config import SUPABASE_KEY, SUPABASE_URL
+
+        client = create_client(SUPABASE_URL, SUPABASE_KEY)
+        existing = client.table("workspaces").select("id").eq("id", body.id).limit(1).execute().data
+        if existing:
+            raise HTTPException(status_code=409, detail=f"Workspace '{body.id}' already exists.")
+        ws_row = {"id": body.id, "name": body.name, "owner_user_id": user_id}
+        client.table("workspaces").insert(ws_row).execute()
+        client.table("memberships").insert(
+            {"workspace_id": body.id, "user_id": user_id, "role": "owner"}
+        ).execute()
+        return {**ws_row, "role": "owner"}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Failed to create workspace: %s", exc)
+        raise HTTPException(status_code=500, detail="Could not create workspace.")
+
+
+@router.get("/health")
+def get_intelligence_health(
+    workspace_id: str = Query("synthetic-demo"),
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, workspace_id)
+    if _health_loader_override is not None:
+        return _health_loader_override(workspace_id)
+    try:
+        from collections import Counter
+        from supabase import create_client
+        from backend.config import SUPABASE_KEY, SUPABASE_URL
+
+        client = create_client(SUPABASE_URL, SUPABASE_KEY)
+        connections = (
+            client.table("source_connections")
+            .select("source_type,connection_name,enabled,permission_status,cursor,last_successful_run_at,last_status,last_error,backoff_until,updated_at")
+            .eq("workspace_id", workspace_id)
+            .order("updated_at", desc=True)
+            .execute()
+            .data
+            or []
+        )
+        runs = (
+            client.table("analysis_runs")
+            .select("id,model_name,prompt_version,status,claimed_count,scored_count,failed_retryable_count,failed_terminal_count,ungrounded_spans_dropped,prompt_tokens,completion_tokens,started_at,completed_at")
+            .eq("workspace_id", workspace_id)
+            .order("started_at", desc=True)
+            .limit(15)
+            .execute()
+            .data
+            or []
+        )
+        obs_rows = (
+            client.table("source_observations")
+            .select("source_type,classification_status,is_duplicate_content")
+            .eq("workspace_id", workspace_id)
+            .execute()
+            .data
+            or []
+        )
+        status_counts = dict(Counter(r["classification_status"] for r in obs_rows))
+        source_counts = dict(Counter(r["source_type"] for r in obs_rows))
+        duplicate_copies = sum(1 for r in obs_rows if r.get("is_duplicate_content"))
+        total_tokens = sum(
+            int(r.get("prompt_tokens") or 0) + int(r.get("completion_tokens") or 0)
+            for r in runs
+        )
+        return {
+            "workspace_id": workspace_id,
+            "observations_total": len(obs_rows),
+            "duplicate_copies": duplicate_copies,
+            "status_counts": status_counts,
+            "source_counts": source_counts,
+            "recent_tokens_used": total_tokens,
+            "source_connections": connections,
+            "analysis_runs": runs,
+        }
+    except Exception as exc:
+        logger.error("Failed to load intelligence health: %s", exc)
+        raise HTTPException(status_code=500, detail="Could not load intelligence health.")
+
+
+@router.post("/retention/purge")
+def purge_expired_observations(
+    workspace_id: str = Query("synthetic-demo"),
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, workspace_id)
+    if _purge_fn_override is not None:
+        deleted = _purge_fn_override(workspace_id)
+        return {"workspace_id": workspace_id, "deleted_expired": deleted}
+    try:
+        from supabase import create_client
+        from backend.config import SUPABASE_KEY, SUPABASE_URL
+        from backend.sources.schema import utc_now
+
+        client = create_client(SUPABASE_URL, SUPABASE_KEY)
+        now_iso = utc_now().isoformat()
+        resp = (
+            client.table("source_observations")
+            .delete()
+            .eq("workspace_id", workspace_id)
+            .lte("expires_at", now_iso)
+            .execute()
+        )
+        return {"workspace_id": workspace_id, "deleted_expired": len(resp.data or [])}
+    except Exception as exc:
+        logger.error("Failed to purge expired observations: %s", exc)
+        raise HTTPException(status_code=500, detail="Could not purge expired observations.")

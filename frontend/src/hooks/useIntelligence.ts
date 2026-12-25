@@ -27,6 +27,36 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
   const [signals, setSignals] = useState<SignalItem[]>([]);
   const [opportunities, setOpportunities] = useState<OpportunityCard[]>([]);
   const [alternatives, setAlternatives] = useState<AlternativeItem[]>([]);
+  const [health, setHealth] = useState<{
+    observations_total: number;
+    duplicate_copies: number;
+    status_counts: Record<string, number>;
+    source_counts: Record<string, number>;
+    recent_tokens_used: number;
+    source_connections: {
+      source_type: string;
+      connection_name: string;
+      enabled: boolean;
+      permission_status: string;
+      cursor: string | null;
+      last_successful_run_at: string | null;
+      last_status: string;
+      last_error: string | null;
+    }[];
+    analysis_runs: {
+      id: string;
+      model_name: string;
+      prompt_version: string;
+      status: string;
+      scored_count: number;
+      failed_retryable_count: number;
+      failed_terminal_count: number;
+      ungrounded_spans_dropped: number;
+      prompt_tokens: number;
+      completion_tokens: number;
+    }[];
+  } | null>(null);
+  const [workspaces, setWorkspaces] = useState<{ id: string; name: string; role?: string }[]>([]);
   const [loading, setLoading] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,14 +85,21 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
         project_id: filters.projectId,
       });
 
-      const [sigRes, oppRes, altRes] = await Promise.all([
+      const [sigRes, oppRes, altRes, healthRes, wsRes] = await Promise.all([
         authFetch(`${API_BASE}/api/intelligence/signals?${sigParams.toString()}`),
         authFetch(`${API_BASE}/api/intelligence/opportunities?${oppParams.toString()}`),
         authFetch(`${API_BASE}/api/intelligence/alternatives?${altParams.toString()}`),
+        authFetch(`${API_BASE}/api/intelligence/health?workspace_id=${encodeURIComponent(filters.workspaceId)}`),
+        authFetch(`${API_BASE}/api/intelligence/workspaces`),
       ]);
 
+      if (wsRes.ok) {
+        const wsData = await wsRes.json();
+        setWorkspaces(wsData.items || []);
+      }
+
       if (!sigRes.ok || !oppRes.ok || !altRes.ok) {
-        throw new Error('Could not load intelligence data from backend.');
+        throw new Error('Could not load intelligence data from backend (check workspace access).');
       }
 
       const [sigData, oppData, altData] = await Promise.all([
@@ -74,6 +111,11 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
       setSignals(sigData.items || []);
       setOpportunities(oppData.items || []);
       setAlternatives(altData.items || []);
+      if (healthRes.ok) {
+        setHealth(await healthRes.json());
+      } else {
+        setHealth(null);
+      }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to load intelligence views.';
       setError(message);
@@ -123,17 +165,47 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
     }
   }, []);
 
+  const createWorkspace = useCallback(async (id: string, name: string) => {
+    setError(null);
+    const res = await authFetch(`${API_BASE}/api/intelligence/workspaces`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, name }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || 'Could not create workspace.');
+    }
+    setFilters(prev => ({ ...prev, workspaceId: id }));
+  }, []);
+
+  const purgeExpired = useCallback(async () => {
+    setError(null);
+    const res = await authFetch(
+      `${API_BASE}/api/intelligence/retention/purge?workspace_id=${encodeURIComponent(filters.workspaceId)}`,
+      { method: 'POST' }
+    );
+    if (!res.ok) throw new Error('Could not purge expired observations.');
+    const data = await res.json();
+    await fetchAll();
+    return Number(data.deleted_expired || 0);
+  }, [filters.workspaceId, fetchAll]);
+
   return {
     filters,
     setFilters,
     signals,
     opportunities,
     alternatives,
+    health,
+    workspaces,
     loading,
     rebuilding,
     error,
     refresh: fetchAll,
     rebuildClusters,
     toggleSaveCluster,
+    createWorkspace,
+    purgeExpired,
   };
 }

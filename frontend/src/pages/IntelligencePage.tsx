@@ -12,7 +12,7 @@ import {
 import { useIntelligence } from '../hooks/useIntelligence';
 import { useValidationAndAlerts } from '../hooks/useValidationAndAlerts';
 
-type TabKey = 'opportunities' | 'signals' | 'alternatives' | 'validation' | 'alerts';
+type TabKey = 'opportunities' | 'signals' | 'alternatives' | 'validation' | 'alerts' | 'settings';
 
 function scoreBadge(label: string, value: number | null) {
   return (
@@ -34,14 +34,21 @@ export function IntelligencePage() {
     signals,
     opportunities,
     alternatives,
+    health,
+    workspaces,
     loading,
     rebuilding,
     error,
     refresh,
     rebuildClusters,
     toggleSaveCluster,
+    createWorkspace,
+    purgeExpired,
   } = useIntelligence();
-  const va = useValidationAndAlerts();
+  const va = useValidationAndAlerts(filters.workspaceId, filters.projectId);
+  const [newWsId, setNewWsId] = useState('');
+  const [newWsName, setNewWsName] = useState('');
+  const [purgeMsg, setPurgeMsg] = useState<string | null>(null);
   const [hypothesis, setHypothesis] = useState('');
   const [interviewNotes, setInterviewNotes] = useState('');
   const [testType, setTestType] = useState('interview');
@@ -100,6 +107,7 @@ export function IntelligencePage() {
               { key: 'alternatives', label: `Alternatives (${alternatives.length})` },
               { key: 'validation', label: `Validation (${va.tests.length})` },
               { key: 'alerts', label: 'Telegram Alerts' },
+              { key: 'settings', label: 'Settings / Health' },
             ] as const
           ).map(tab => (
             <button
@@ -295,6 +303,7 @@ export function IntelligencePage() {
               >
                 <option value="">All sources</option>
                 <option value="hacker_news">hacker_news</option>
+                <option value="stack_exchange">stack_exchange</option>
                 <option value="synthetic">synthetic</option>
                 <option value="interview">interview</option>
                 <option value="survey">survey</option>
@@ -636,6 +645,142 @@ export function IntelligencePage() {
                 ))
               )}
             </div>
+          </section>
+        )}
+
+        {/* SETTINGS / HEALTH TAB */}
+        {activeTab === 'settings' && (
+          <section className="space-y-4">
+            <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 space-y-3">
+              <h2 className="text-base font-semibold text-white">Workspaces & Isolation</h2>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-white/50 font-mono">Active:</span>
+                <select
+                  value={filters.workspaceId}
+                  onChange={e => setFilters(prev => ({ ...prev, workspaceId: e.target.value }))}
+                  className="bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-white font-mono"
+                >
+                  <option value={filters.workspaceId}>{filters.workspaceId}</option>
+                  {workspaces
+                    .filter(w => w.id !== filters.workspaceId)
+                    .map(w => (
+                      <option key={w.id} value={w.id}>
+                        {w.id} ({w.name})
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <form
+                onSubmit={async e => {
+                  e.preventDefault();
+                  if (!newWsId.trim() || !newWsName.trim()) return;
+                  try {
+                    await createWorkspace(newWsId.trim().toLowerCase(), newWsName.trim());
+                    setNewWsId('');
+                    setNewWsName('');
+                    setPurgeMsg('Workspace created and set active.');
+                  } catch (err: unknown) {
+                    setPurgeMsg(err instanceof Error ? err.message : 'Failed to create workspace.');
+                  }
+                }}
+                className="flex flex-wrap gap-2 text-xs pt-1"
+              >
+                <input
+                  value={newWsId}
+                  onChange={e => setNewWsId(e.target.value)}
+                  placeholder="workspace-id (lowercase)"
+                  className="bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-white placeholder:text-white/30 font-mono"
+                />
+                <input
+                  value={newWsName}
+                  onChange={e => setNewWsName(e.target.value)}
+                  placeholder="Display name"
+                  className="bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-white placeholder:text-white/30"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded-lg bg-[#C6FF34] text-black font-mono font-semibold cursor-pointer"
+                >
+                  Create Workspace
+                </button>
+              </form>
+            </div>
+
+            {health && (
+              <>
+                <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h2 className="text-base font-semibold text-white">Pipeline Health & Retention</h2>
+                    <button
+                      onClick={async () => {
+                        try {
+                          const deleted = await purgeExpired();
+                          setPurgeMsg(`Purged ${deleted} expired observation(s).`);
+                        } catch (err: unknown) {
+                          setPurgeMsg(err instanceof Error ? err.message : 'Purge failed.');
+                        }
+                      }}
+                      className="px-3 py-1.5 text-xs font-mono rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 cursor-pointer"
+                    >
+                      Purge Expired
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-mono">
+                    <div className="bg-black/40 border border-white/10 rounded-lg p-3">
+                      <div className="text-white/40 text-[10px]">Observations</div>
+                      <div className="text-lg font-semibold text-white">{health.observations_total}</div>
+                    </div>
+                    <div className="bg-black/40 border border-white/10 rounded-lg p-3">
+                      <div className="text-white/40 text-[10px]">Duplicate Copies</div>
+                      <div className="text-lg font-semibold text-amber-300">{health.duplicate_copies}</div>
+                    </div>
+                    <div className="bg-black/40 border border-white/10 rounded-lg p-3">
+                      <div className="text-white/40 text-[10px]">Tokens (recent runs)</div>
+                      <div className="text-lg font-semibold text-[#C6FF34]">{health.recent_tokens_used}</div>
+                    </div>
+                    <div className="bg-black/40 border border-white/10 rounded-lg p-3">
+                      <div className="text-white/40 text-[10px]">Connections</div>
+                      <div className="text-lg font-semibold text-white">{health.source_connections.length}</div>
+                    </div>
+                  </div>
+                  {purgeMsg && <div className="text-xs font-mono text-[#C6FF34]">{purgeMsg}</div>}
+                </div>
+
+                <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 space-y-2">
+                  <h3 className="text-sm font-semibold text-white">Source Connections & Cursors</h3>
+                  {health.source_connections.map(conn => (
+                    <div
+                      key={`${conn.source_type}:${conn.connection_name}`}
+                      className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-xs font-mono flex flex-wrap justify-between gap-2"
+                    >
+                      <span className="text-white/80">
+                        {conn.source_type} · {conn.connection_name} ({conn.permission_status})
+                      </span>
+                      <span className="text-white/50">
+                        cursor={conn.cursor || 'none'} · status={conn.last_status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 space-y-2">
+                  <h3 className="text-sm font-semibold text-white">Recent Scoring Runs</h3>
+                  {health.analysis_runs.map(run => (
+                    <div
+                      key={run.id}
+                      className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-xs font-mono flex flex-wrap justify-between gap-2"
+                    >
+                      <span className="text-white/80">
+                        {run.model_name} ({run.prompt_version}) · {run.status}
+                      </span>
+                      <span className="text-white/50">
+                        ok={run.scored_count} retry={run.failed_retryable_count} term={run.failed_terminal_count} drop={run.ungrounded_spans_dropped} tok={run.prompt_tokens + run.completion_tokens}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </section>
         )}
       </div>

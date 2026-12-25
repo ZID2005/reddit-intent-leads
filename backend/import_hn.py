@@ -38,6 +38,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--project", default="design-approvals")
     parser.add_argument("--topic", default=None, help="Optional topic label stored in metadata.")
     parser.add_argument("--segment-hint", default=None, help="Optional segment hint stored in metadata.")
+    parser.add_argument("--exact-phrase", action="store_true", help="Quote query for exact phrase match.")
+    parser.add_argument("--title-only", action="store_true", help="Restrict search to story titles.")
+    parser.add_argument("--min-body-chars", type=int, default=0, help="Reject hits shorter than N chars.")
     parser.add_argument("--ignore-cursor", action="store_true", help="Fetch fresh without saved cursor.")
     return parser
 
@@ -53,6 +56,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         topic=args.topic,
         segment_hint=args.segment_hint,
         hits_per_page=args.limit,
+        exact_phrase=args.exact_phrase,
+        restrict_title=args.title_only,
+        min_body_chars=args.min_body_chars,
     )
 
     cursor = None
