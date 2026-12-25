@@ -1,0 +1,434 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Bookmark,
+  Layers,
+  RefreshCw,
+  ShieldAlert,
+  Sparkles,
+} from 'lucide-react';
+import { useIntelligence } from '../hooks/useIntelligence';
+
+type TabKey = 'opportunities' | 'signals' | 'alternatives';
+
+function scoreBadge(label: string, value: number | null) {
+  return (
+    <div className="bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 min-w-[72px]">
+      <div className="text-[10px] font-mono uppercase tracking-wider text-white/40">{label}</div>
+      <div className="text-sm font-mono font-semibold text-white">
+        {value === null ? '—' : value}
+      </div>
+    </div>
+  );
+}
+
+export function IntelligencePage() {
+  const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState<TabKey>('opportunities');
+  const {
+    filters,
+    setFilters,
+    signals,
+    opportunities,
+    alternatives,
+    loading,
+    rebuilding,
+    error,
+    refresh,
+    rebuildClusters,
+    toggleSaveCluster,
+  } = useIntelligence();
+
+  return (
+    <div className="min-h-screen bg-[#070708] text-white font-sans px-4 py-6 md:px-8 select-text">
+      <div className="max-w-6xl mx-auto space-y-6">
+        {/* Header */}
+        <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-white/10 pb-5">
+          <div className="space-y-1">
+            <button
+              onClick={() => navigate('/dashboard')}
+              className="inline-flex items-center gap-1.5 text-xs font-mono text-white/50 hover:text-[#C6FF34] transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back to Lead Discovery
+            </button>
+            <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-[#C6FF34]" />
+              SignalRadar 2.0 Intelligence
+            </h1>
+            <p className="text-sm text-white/50">
+              Evidence-backed opportunities, grounded quotes, alternatives, and explicit unknowns.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={refresh}
+              disabled={loading}
+              className="px-3 py-2 text-xs font-mono rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+            <button
+              onClick={rebuildClusters}
+              disabled={rebuilding}
+              className="px-3.5 py-2 text-xs font-mono font-semibold rounded-lg bg-[#C6FF34] text-black hover:bg-[#b8f028] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              {rebuilding ? 'Rebuilding...' : 'Rebuild Clusters'}
+            </button>
+          </div>
+        </header>
+
+        {/* Tab Bar */}
+        <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+          {(
+            [
+              { key: 'opportunities', label: `Opportunities (${opportunities.length})` },
+              { key: 'signals', label: `Signals (${signals.length})` },
+              { key: 'alternatives', label: `Alternatives (${alternatives.length})` },
+            ] as const
+          ).map(tab => (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              className={`px-4 py-1.5 rounded-full text-xs font-mono transition-colors cursor-pointer ${
+                activeTab === tab.key
+                  ? 'bg-[#C6FF34] text-black font-semibold'
+                  : 'bg-white/5 text-white/60 hover:text-white border border-white/10'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Non-extrapolation reminder */}
+        <div className="flex items-start gap-2.5 bg-white/[0.03] border border-white/10 rounded-xl px-4 py-3 text-xs text-white/60">
+          <ShieldAlert className="w-4 h-4 text-[#C6FF34] shrink-0 mt-0.5" />
+          <span>
+            Counts reflect unique permitted sample observations only. Near-duplicate copies are excluded from independent evidence counts, and social/research counts never prove total market size.
+          </span>
+        </div>
+
+        {error && (
+          <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/30 text-red-300 rounded-xl px-4 py-3 text-sm">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* OPPORTUNITIES TAB */}
+        {activeTab === 'opportunities' && (
+          <section className="space-y-4">
+            <label className="inline-flex items-center gap-2 text-xs text-white/60 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={filters.savedOnly}
+                onChange={e => setFilters(prev => ({ ...prev, savedOnly: e.target.checked }))}
+                className="accent-[#C6FF34]"
+              />
+              Saved opportunities only
+            </label>
+
+            {opportunities.length === 0 && !loading && (
+              <div className="bg-white/[0.02] border border-white/10 rounded-2xl p-8 text-center text-sm text-white/50">
+                No opportunity clusters yet. Click <span className="text-[#C6FF34]">Rebuild Clusters</span> to group scored observations.
+              </div>
+            )}
+
+            {opportunities.map(card => (
+              <article
+                key={card.id}
+                className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 space-y-4"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono uppercase bg-[#C6FF34]/15 text-[#C6FF34] border border-[#C6FF34]/30">
+                        {card.evidence_strength}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono uppercase border ${
+                          card.freshness_status === 'fresh'
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                            : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                        }`}
+                      >
+                        {card.freshness_status}
+                      </span>
+                      {card.affected_segment && (
+                        <span className="text-[11px] text-white/50 font-mono">
+                          segment: {card.affected_segment}
+                        </span>
+                      )}
+                    </div>
+                    <h2 className="text-lg font-semibold text-white">{card.issue_statement}</h2>
+                    <p className="text-xs text-white/50">
+                      <strong className="text-white/80">{card.independent_count}</strong> independent
+                      {' · '}
+                      <strong className="text-white/80">{card.duplicate_count}</strong> copy/copies excluded
+                      {' · '}
+                      <strong className="text-white/80">{card.counterevidence_count}</strong> counterexample(s)
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() => toggleSaveCluster(card.id, !card.is_saved)}
+                    className={`p-2 rounded-lg border cursor-pointer transition-colors ${
+                      card.is_saved
+                        ? 'bg-[#C6FF34]/20 border-[#C6FF34]/40 text-[#C6FF34]'
+                        : 'bg-white/5 border-white/10 text-white/40 hover:text-white'
+                    }`}
+                    title={card.is_saved ? 'Remove saved opportunity' : 'Save opportunity'}
+                  >
+                    <Bookmark className="w-4 h-4" fill={card.is_saved ? 'currentColor' : 'none'} />
+                  </button>
+                </div>
+
+                {/* Separate Dimension Averages */}
+                <div className="flex flex-wrap gap-2">
+                  {scoreBadge('Rel', card.avg_relevance)}
+                  {scoreBadge('Pain', card.avg_pain_severity)}
+                  {scoreBadge('Urg', card.avg_urgency)}
+                  {scoreBadge('Intent', card.avg_purchase_intent)}
+                  <div className="bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-mono uppercase text-white/40 mr-1">Sources</span>
+                    {Object.entries(card.source_breakdown).map(([src, cnt]) => (
+                      <span
+                        key={src}
+                        className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-white/80"
+                      >
+                        {src}: {cnt}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Alternatives */}
+                {card.mentioned_alternatives.length > 0 && (
+                  <div className="flex items-center gap-2 flex-wrap text-xs">
+                    <span className="text-white/40 font-mono uppercase text-[10px]">Alternatives:</span>
+                    {card.mentioned_alternatives.map(alt => (
+                      <span
+                        key={alt}
+                        className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-white/80"
+                      >
+                        {alt}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Supporting Evidence & Counterexamples */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="bg-black/30 border border-white/10 rounded-xl p-3 space-y-2">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-white/40">
+                      Grounded Supporting Evidence
+                    </div>
+                    {card.sample_evidence.map(ev => (
+                      <div key={ev.observation_id} className="text-xs border-l-2 border-[#C6FF34]/50 pl-2.5 space-y-1">
+                        <div className="text-white/70 font-medium">
+                          {ev.title || ev.external_id}{' '}
+                          <span className="text-[10px] font-mono text-white/40">({ev.source_type})</span>
+                        </div>
+                        {ev.quotes.slice(0, 2).map((q, idx) => (
+                          <div key={idx} className="text-white/50 italic">
+                            &ldquo;{q.quote_text}&rdquo;{' '}
+                            <span className="not-italic text-[10px] text-white/30">[{q.dimension}]</span>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="bg-black/30 border border-white/10 rounded-xl p-3 space-y-2">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300/80">
+                      Counterevidence & Open Unknowns
+                    </div>
+                    {card.counterexamples.map(ce => (
+                      <div key={ce.observation_id} className="text-xs border-l-2 border-amber-400/60 pl-2.5 space-y-1">
+                        <div className="text-amber-200/90 font-medium">
+                          {ce.title || ce.external_id}{' '}
+                          <span className="text-[10px] font-mono text-white/40">({ce.source_type})</span>
+                        </div>
+                        {ce.quotes.slice(0, 2).map((q, idx) => (
+                          <div key={idx} className="text-white/50 italic">
+                            &ldquo;{q.quote_text}&rdquo;
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                    <ul className="list-disc list-inside text-xs text-white/50 space-y-1 pt-1">
+                      {card.open_assumptions.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </section>
+        )}
+
+        {/* SIGNALS TAB */}
+        {activeTab === 'signals' && (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <select
+                value={filters.sourceType}
+                onChange={e => setFilters(prev => ({ ...prev, sourceType: e.target.value }))}
+                className="bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-white"
+              >
+                <option value="">All sources</option>
+                <option value="synthetic">synthetic</option>
+                <option value="interview">interview</option>
+                <option value="survey">survey</option>
+                <option value="support">support</option>
+                <option value="csv_import">csv_import</option>
+                <option value="json_import">json_import</option>
+              </select>
+              <select
+                value={filters.status}
+                onChange={e => setFilters(prev => ({ ...prev, status: e.target.value }))}
+                className="bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-white"
+              >
+                <option value="">All statuses</option>
+                <option value="queued">queued</option>
+                <option value="scored">scored</option>
+                <option value="failed_retryable">failed_retryable</option>
+                <option value="failed_terminal">failed_terminal</option>
+                <option value="reviewed">reviewed</option>
+              </select>
+              <label className="inline-flex items-center gap-1.5 text-white/60 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={filters.includeDuplicates}
+                  onChange={e =>
+                    setFilters(prev => ({ ...prev, includeDuplicates: e.target.checked }))
+                  }
+                  className="accent-[#C6FF34]"
+                />
+                Show duplicate copies
+              </label>
+            </div>
+
+            <div className="space-y-3">
+              {signals.map(sig => (
+                <article
+                  key={sig.id}
+                  className="bg-white/[0.03] border border-white/10 rounded-xl p-4 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap text-[10px] font-mono uppercase">
+                        <span className="px-2 py-0.5 rounded bg-white/10 text-white/80">
+                          {sig.source_type}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-white/60">
+                          {sig.classification_status}
+                        </span>
+                        {sig.is_duplicate_content && (
+                          <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300">
+                            duplicate copy
+                          </span>
+                        )}
+                        {sig.score?.is_counterevidence && (
+                          <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300">
+                            counterexample
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-sm font-semibold text-white">
+                        {sig.title || sig.external_id}
+                      </h3>
+                    </div>
+
+                    {sig.score && (
+                      <div className="flex gap-1.5 flex-wrap">
+                        {scoreBadge('Rel', sig.score.relevance_score)}
+                        {scoreBadge('Pain', sig.score.pain_severity_score)}
+                        {scoreBadge('Urg', sig.score.urgency_score)}
+                        {scoreBadge('Intent', sig.score.purchase_intent_score)}
+                      </div>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-white/65 leading-relaxed">{sig.body}</p>
+
+                  {sig.last_error && sig.classification_status !== 'scored' && (
+                    <div className="text-[11px] font-mono text-amber-300/90">
+                      Retry info (attempt {sig.attempt_count}): {sig.last_error}
+                    </div>
+                  )}
+
+                  {sig.evidence_refs.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {sig.evidence_refs.map(ref => (
+                        <span
+                          key={ref.id}
+                          className="text-[11px] bg-black/40 border border-white/10 rounded-lg px-2 py-1 text-white/60"
+                        >
+                          <strong className="text-[#C6FF34]/80 font-mono">{ref.dimension}:</strong>{' '}
+                          &ldquo;{ref.quote_text}&rdquo;
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ALTERNATIVES TAB */}
+        {activeTab === 'alternatives' && (
+          <section className="space-y-3">
+            {alternatives.length === 0 && !loading && (
+              <div className="bg-white/[0.02] border border-white/10 rounded-2xl p-8 text-center text-sm text-white/50">
+                No mentioned alternatives yet. Rebuild clusters after scoring observations.
+              </div>
+            )}
+            {alternatives.map(alt => (
+              <article
+                key={alt.name}
+                className="bg-white/[0.03] border border-white/10 rounded-xl p-4 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-semibold text-white">{alt.name}</h3>
+                    <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-200">
+                      User-reported claim
+                    </span>
+                  </div>
+                  <div className="text-xs font-mono text-white/50">
+                    {alt.mention_count} independent mention(s) · {alt.sources.join(', ')}
+                  </div>
+                </div>
+                <p className="text-[11px] text-white/40">{alt.verified_feature_note}</p>
+                <div className="space-y-1.5">
+                  {alt.evidence_quotes.map((q, idx) => (
+                    <div
+                      key={idx}
+                      className="text-xs text-white/65 border-l-2 border-white/20 pl-2.5 italic"
+                    >
+                      &ldquo;{q.quote_text}&rdquo;{' '}
+                      <span className="not-italic text-[10px] font-mono text-white/40">
+                        ({q.source_type} · {q.dimension})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default IntelligencePage;

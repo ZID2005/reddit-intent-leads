@@ -30,11 +30,29 @@ from backend.intelligence.score_store import (
     SupabaseScoreStore,
 )
 from backend.intelligence.pipeline import run_classification_batch
+from backend.intelligence.clustering import (
+    ClusterMemberRecord,
+    ProblemClusterRecord,
+    ScoredObservationBundle,
+    build_alternatives_summary,
+    build_clusters,
+    compute_cluster_rank_score,
+    summarize_cluster,
+)
+from backend.intelligence.cluster_store import (
+    ClusterStore,
+    InMemoryClusterStore,
+    SupabaseClusterStore,
+    merge_clusters,
+    split_cluster,
+)
 
 __all__ = [
     "AnalysisRunRecord",
     "AnalysisRunStatus",
     "BudgetExceededError",
+    "ClusterMemberRecord",
+    "ClusterStore",
     "DEFAULT_MODEL_V2",
     "DEFAULT_TARGET_QUESTION",
     "DEFAULT_TARGET_SEGMENT",
@@ -43,17 +61,27 @@ __all__ = [
     "EvidenceQuality",
     "EvidenceRef",
     "GroqScorerV2",
+    "InMemoryClusterStore",
     "InMemoryScoreStore",
     "PROMPT_VERSION",
+    "ProblemClusterRecord",
     "RawLLMScoringPayload",
     "RetryableScoringError",
     "ScoreStore",
+    "ScoredObservationBundle",
     "SignalCategoryV2",
     "SignalScoreRecord",
+    "SupabaseClusterStore",
     "SupabaseScoreStore",
     "TerminalScoringError",
+    "build_alternatives_summary",
+    "build_clusters",
     "build_source_text",
+    "compute_cluster_rank_score",
     "ground_and_build_score",
     "locate_verbatim_span",
+    "merge_clusters",
     "run_classification_batch",
+    "split_cluster",
+    "summarize_cluster",
 ]

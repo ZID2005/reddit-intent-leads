@@ -5,12 +5,13 @@ import { DashboardPage } from './pages/DashboardPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { PricingPage } from './pages/PricingPage';
 import { SubscriptionPage } from './pages/SubscriptionPage';
+import { IntelligencePage } from './pages/IntelligencePage';
 import { supabase } from './lib/supabase';
 import { User } from '@supabase/supabase-js';
 import ErrorOneDemo from './components/ErrorOne/ErrorOneDemo';
 
 function App() {
-  const [view, setView] = useState<'landing' | 'dashboard' | 'analytics' | 'saved' | 'contacts' | 'profile' | 'pipeline' | 'pricing' | 'subscription' | '404'>('landing');
+  const [view, setView] = useState<'landing' | 'dashboard' | 'analytics' | 'saved' | 'contacts' | 'profile' | 'pipeline' | 'pricing' | 'subscription' | 'intelligence' | '404'>('landing');
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
@@ -43,7 +44,7 @@ function App() {
   // 3. Route & View state synchronization
   useEffect(() => {
     if (!authLoading) {
-      const knownDashboardPaths = ['/dashboard', '/pipeline', '/analytics', '/saved', '/contacts', '/profile', '/subscription'];
+      const knownDashboardPaths = ['/dashboard', '/pipeline', '/analytics', '/saved', '/contacts', '/profile', '/subscription', '/intelligence'];
       
       if (!user) {
         if (location.pathname === '/pricing') {
@@ -73,6 +74,8 @@ function App() {
           setView('pricing');
         } else if (location.pathname === '/subscription') {
           setView('subscription');
+        } else if (location.pathname === '/intelligence') {
+          setView('intelligence');
         } else if (location.pathname === '/') {
           setView('landing');
         } else {
@@ -116,6 +119,8 @@ function App() {
           user={user}
           onLogout={handleLogout}
         />
+      ) : view === 'intelligence' ? (
+        <IntelligencePage />
       ) : view === '404' ? (
         <ErrorOneDemo />
       ) : ['dashboard', 'analytics', 'saved', 'contacts', 'pipeline'].includes(view) ? (

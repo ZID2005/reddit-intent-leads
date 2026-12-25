@@ -777,6 +777,7 @@ export function DashboardPage({ currentView, onBackToMarketing, user, onLogout }
             { label: 'Dashboard', path: '/dashboard' },
             { label: 'Pipeline', path: '/pipeline' },
             { label: 'Analytics', path: '/analytics' },
+            { label: 'Intelligence', path: '/intelligence' },
           ].map(tab => {
             const isActive = location.pathname === tab.path;
             return (
