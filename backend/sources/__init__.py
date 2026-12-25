@@ -18,6 +18,7 @@ from backend.sources.schema import (
 )
 from backend.sources.base import PolicyBlockedError, SourceAdapter
 from backend.sources.fixture_adapter import FixtureAdapter
+from backend.sources.hn_adapter import HackerNewsAdapter, SourceFetchError
 from backend.sources.observation_store import (
     InMemoryObservationStore,
     ObservationStore,
@@ -31,6 +32,7 @@ __all__ = [
     "ClassificationStatus",
     "ConnectionStatus",
     "FixtureAdapter",
+    "HackerNewsAdapter",
     "InMemoryObservationStore",
     "IngestionReport",
     "InvalidStatusTransitionError",
@@ -39,6 +41,7 @@ __all__ = [
     "PolicyBlockedError",
     "SourceAdapter",
     "SourceConnectionState",
+    "SourceFetchError",
     "SourceType",
     "SupabaseObservationStore",
     "compute_content_fingerprint",

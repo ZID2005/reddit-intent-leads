@@ -294,6 +294,7 @@ export function IntelligencePage() {
                 className="bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-white"
               >
                 <option value="">All sources</option>
+                <option value="hacker_news">hacker_news</option>
                 <option value="synthetic">synthetic</option>
                 <option value="interview">interview</option>
                 <option value="survey">survey</option>

@@ -8,7 +8,7 @@ Evidence-backed, multi-source market intelligence and lead-discovery workspace b
   - Original lead-discovery workflow preserved (`/dashboard`, `/pipeline`, `/analytics`, `/saved`, `/contacts`, `/profile`)
   - SignalRadar 2.0 Intelligence workspace (`/intelligence`: Opportunities, Signals, Alternatives, Validation, Telegram Alerts)
 - **Backend API & Scheduler:** Python, FastAPI, APScheduler, slowapi (`backend/app_entry.py`, `backend/scheduler.py`)
-- **Ingestion (Phase 1):** Canonical `source_observations` & `source_connections` contract, policy-gated adapters, CSV/JSON fixture importer (`backend/sources/`, `backend/import_fixture.py`)
+- **Ingestion (Phase 1 & 6):** Canonical `source_observations` & `source_connections` contract, policy-gated adapters, CSV/JSON fixture importer (`backend/sources/`, `backend/import_fixture.py`), plus zero-cost live **Hacker News (Algolia API)** read-only adapter (`backend/sources/hn_adapter.py`, `backend/import_hn.py`)
 - **Scoring & Evidence (Phase 2):** Versioned multi-dimension Pydantic scorer (`relevance`, `pain_severity`, `urgency`, `purchase_intent` nullable + verbatim quote verification + token budget cap) via Groq (`qwen/qwen3.8-27b` default) or any OpenAI-compatible endpoint (`backend/intelligence/`, `backend/score_observations.py`)
 - **Clustering (Phase 3):** Deterministic topic/similarity clusters, duplicate copy exclusion, counterevidence, alternatives labeled as user-reported claims, save/merge/split with history (`backend/intelligence/clustering.py`, `backend/intelligence_router.py`)
 - **Validation & Alerts (Phase 4):** Consent-gated hypothesis/interview/go-no-go tracker + opt-in Telegram bot alerts with one-time hashed link codes, quiet hours, timezone, outbox dedupe, `429` retry handling, and idempotent callbacks (`backend/validation/`, `backend/notifications/`, `backend/validation_router.py`)
@@ -43,8 +43,9 @@ Frontend (`frontend/.env`):
 pip install -r backend/requirements.txt
 python -m backend.app_entry
 
-# Replayable synthetic import & v2 scoring
+# Replayable synthetic import, zero-cost live HN import & v2 scoring
 python -m backend.import_fixture backend/fixtures/synthetic_observations.json --store memory
+python -m backend.import_hn --query "client approval" --limit 5 --store memory
 python -m backend.score_observations --workspace synthetic-demo --project design-approvals --limit 10
 
 # Frontend dev & build
@@ -62,12 +63,13 @@ python -m pytest -v
 4. `003_problem_clusters.sql` — `problem_clusters`, `cluster_members`
 5. `004_validation_and_telegram.sql` — `validation_tests`, `user_feedback`, `notification_preferences`, `notification_outbox`
 6. `005_workspaces_and_rls.sql` — `workspaces`, `memberships` (seeds `synthetic-demo`)
+7. `006_add_hacker_news_source.sql` — adds `'hacker_news'` to `source_type` check constraints
 
 ## Known Limitations
 
 - Legacy `public.posts` remains a shared feed across `authenticated` users (no `user_id` column yet); v2 tables (`source_observations`, `signal_scores`, `problem_clusters`, `validation_tests`, etc.) are workspace-isolated and default-deny for client keys.
 - `synthetic-demo` has no assigned owner; access it via `SCHEDULER_ADMIN_KEY` or assign a membership row in `public.memberships`.
-- Social platform adapters (Reddit commercial API, X API, LinkedIn) remain disabled until explicit API access/approval is granted.
+- LinkedIn has been removed from the active roadmap. X/Twitter official API is pay-per-use (`$0.005/post read`) with no free tier, and unauthorized scraping is intentionally excluded; use `hacker_news` (official free Algolia API) or first-party CSV/JSON imports for zero-cost research.
 - Groq free tier enforces org-level RPM/TPM limits (`~10 RPM / 8K TPM` on `qwen/qwen3.8-27b`); batch scoring automatically marks `429` items `failed_retryable` with capped backoff.
 - Razorpay billing credentials are not configured in local `.env` (deferred by design).
 - Research observation counts are sample signals only and must never be extrapolated to total market size.
