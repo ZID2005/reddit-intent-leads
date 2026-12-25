@@ -6,8 +6,15 @@ import logging
 from datetime import timedelta
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+
+from backend.auth_deps import (
+    assert_same_user,
+    enforce_workspace_access,
+    require_admin_or_verified_user,
+    verify_telegram_webhook_secret,
+)
 
 from backend.notifications.telegram_service import (
     LINK_CODE_TTL_MINUTES,
@@ -98,13 +105,19 @@ class FeedbackRequest(BaseModel):
 def list_validation_tests(
     workspace_id: str = Query("synthetic-demo"),
     project_id: str = Query("design-approvals"),
+    auth_user: str = Depends(require_admin_or_verified_user),
 ) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, workspace_id)
     items = _get_validation_store().list_tests(workspace_id=workspace_id, project_id=project_id)
     return {"count": len(items), "items": [t.model_dump(mode="json") for t in items]}
 
 
 @validation_router.post("/tests")
-def create_validation_test(body: CreateTestRequest) -> dict[str, Any]:
+def create_validation_test(
+    body: CreateTestRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, body.workspace_id)
     try:
         rec = ValidationTestRecord(
             workspace_id=body.workspace_id,
@@ -125,24 +138,35 @@ def create_validation_test(body: CreateTestRequest) -> dict[str, Any]:
 
 
 @validation_router.post("/tests/{test_id}/decision")
-def update_test_decision(test_id: str, body: DecisionUpdateRequest) -> dict[str, Any]:
-    try:
-        updated = _get_validation_store().record_decision(
-            test_id,
-            decision=body.decision,
-            confidence=body.confidence,
-            buyer_commitment=body.buyer_commitment,
-            interview_notes=body.interview_notes,
-            next_test=body.next_test,
-            rationale=body.rationale,
-        )
-    except KeyError:
+def update_test_decision(
+    test_id: str,
+    body: DecisionUpdateRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    store = _get_validation_store()
+    existing = store.get_test(test_id)
+    if existing is None:
         raise HTTPException(status_code=404, detail="Validation test not found.")
+    enforce_workspace_access(auth_user, existing.workspace_id)
+    updated = store.record_decision(
+        test_id,
+        decision=body.decision,
+        confidence=body.confidence,
+        buyer_commitment=body.buyer_commitment,
+        interview_notes=body.interview_notes,
+        next_test=body.next_test,
+        rationale=body.rationale,
+    )
     return updated.model_dump(mode="json")
 
 
 @validation_router.post("/feedback")
-def submit_feedback(body: FeedbackRequest) -> dict[str, Any]:
+def submit_feedback(
+    body: FeedbackRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    assert_same_user(auth_user, body.user_id)
+    enforce_workspace_access(auth_user, body.workspace_id)
     fb = FeedbackRecord(
         workspace_id=body.workspace_id,
         user_id=body.user_id,
@@ -198,7 +222,11 @@ class TelegramWebhookRequest(BaseModel):
 
 
 @notifications_router.get("/preferences")
-def get_preferences(user_id: str = Query(...)) -> dict[str, Any]:
+def get_preferences(
+    user_id: str = Query(...),
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    assert_same_user(auth_user, user_id)
     prefs = _get_notification_store().get_preferences(user_id)
     if prefs is None:
         return NotificationPreferences(user_id=user_id).to_public_dict()
@@ -206,7 +234,12 @@ def get_preferences(user_id: str = Query(...)) -> dict[str, Any]:
 
 
 @notifications_router.post("/preferences")
-def save_preferences(body: PreferencesRequest) -> dict[str, Any]:
+def save_preferences(
+    body: PreferencesRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    assert_same_user(auth_user, body.user_id)
+    enforce_workspace_access(auth_user, body.workspace_id)
     store = _get_notification_store()
     existing = store.get_preferences(body.user_id)
     prefs = existing or NotificationPreferences(user_id=body.user_id, workspace_id=body.workspace_id)
@@ -225,7 +258,12 @@ def save_preferences(body: PreferencesRequest) -> dict[str, Any]:
 
 
 @notifications_router.post("/telegram/link-code")
-def create_link_code(body: LinkCodeRequest) -> dict[str, Any]:
+def create_link_code(
+    body: LinkCodeRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    assert_same_user(auth_user, body.user_id)
+    enforce_workspace_access(auth_user, body.workspace_id)
     store = _get_notification_store()
     prefs = store.get_preferences(body.user_id) or NotificationPreferences(
         user_id=body.user_id, workspace_id=body.workspace_id
@@ -243,7 +281,12 @@ def create_link_code(body: LinkCodeRequest) -> dict[str, Any]:
 
 
 @notifications_router.post("/enqueue")
-def enqueue_alert(body: EnqueueAlertRequest) -> dict[str, Any]:
+def enqueue_alert(
+    body: EnqueueAlertRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    assert_same_user(auth_user, body.user_id)
+    enforce_workspace_access(auth_user, body.workspace_id)
     store = _get_notification_store()
     prefs = store.get_preferences(body.user_id)
     if prefs is None or not matches_preferences(
@@ -269,21 +312,33 @@ def enqueue_alert(body: EnqueueAlertRequest) -> dict[str, Any]:
 
 
 @notifications_router.post("/dispatch")
-def dispatch_alerts(user_id: Optional[str] = Query(None)) -> dict[str, int]:
+def dispatch_alerts(
+    user_id: Optional[str] = Query(None),
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, int]:
+    if user_id:
+        assert_same_user(auth_user, user_id)
+    target_user = user_id or (None if auth_user == "admin_key" else auth_user)
     return dispatch_pending_outbox(
         _get_notification_store(),
         _get_telegram_client(),
-        user_id=user_id,
+        user_id=target_user,
     )
 
 
 @notifications_router.get("/outbox")
-def list_outbox(user_id: Optional[str] = Query(None)) -> dict[str, Any]:
-    items = _get_notification_store().list_outbox(user_id=user_id)
+def list_outbox(
+    user_id: Optional[str] = Query(None),
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    if user_id:
+        assert_same_user(auth_user, user_id)
+    target_user = user_id or (None if auth_user == "admin_key" else auth_user)
+    items = _get_notification_store().list_outbox(user_id=target_user)
     return {"count": len(items), "items": [i.model_dump(mode="json") for i in items]}
 
 
-@notifications_router.post("/telegram/webhook")
+@notifications_router.post("/telegram/webhook", dependencies=[Depends(verify_telegram_webhook_secret)])
 def telegram_webhook(body: TelegramWebhookRequest) -> dict[str, Any]:
     return handle_telegram_callback(
         _get_notification_store(),

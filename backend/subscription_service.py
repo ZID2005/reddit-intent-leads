@@ -162,7 +162,7 @@ def can_generate_outreach(user_id: str) -> bool:
             usage = _IN_MEMORY_DAILY_USAGE.get(daily_key, {}).get("ai_generations", 0)
             return usage < 5
         logger.error(f"Error checking AI generation limit for user {user_id}: {e}")
-        return True
+        return False
 
 def can_export_csv(user_id: str) -> bool:
     """
@@ -189,7 +189,7 @@ def can_export_csv(user_id: str) -> bool:
             usage = _IN_MEMORY_DAILY_USAGE.get(daily_key, {}).get("csv_exports", 0)
             return usage < 2
         logger.error(f"Error checking CSV export limit for user {user_id}: {e}")
-        return True
+        return False
 
 def can_view_unlimited_leads(user_id: str) -> bool:
     """

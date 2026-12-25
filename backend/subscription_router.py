@@ -1,8 +1,10 @@
 import logging
-from fastapi import APIRouter, HTTPException, Header, Request
+from fastapi import APIRouter, HTTPException, Depends, Request
 from typing import Optional
 from pydantic import BaseModel
 from datetime import datetime, timezone
+
+from backend.auth_deps import get_verified_user_id
 
 from backend.subscription_service import (
     get_user_plan,
@@ -26,9 +28,7 @@ class UsageIncrementRequest(BaseModel):
 
 @router.get("/status")
 @limiter.limit("60/minute")
-async def get_subscription_status(request: Request, x_user_id: Optional[str] = Header(None)):
-    if not x_user_id:
-        raise HTTPException(status_code=401, detail="Header 'X-User-Id' is missing.")
+async def get_subscription_status(request: Request, x_user_id: str = Depends(get_verified_user_id)):
     
     plan = get_user_plan(x_user_id)
     client = get_supabase_client()
@@ -120,13 +120,15 @@ async def get_subscription_status(request: Request, x_user_id: Optional[str] = H
 
 @router.post("/upgrade")
 @limiter.limit("10/minute")
-async def upgrade_subscription(request: Request, req: UpgradeRequest, x_user_id: Optional[str] = Header(None)):
-    if not x_user_id:
-        raise HTTPException(status_code=401, detail="Header 'X-User-Id' is missing.")
-    
+async def upgrade_subscription(request: Request, req: UpgradeRequest, x_user_id: str = Depends(get_verified_user_id)):
     plan = req.plan.lower().strip()
     if plan not in ["free", "pro"]:
         raise HTTPException(status_code=400, detail="Invalid plan name. Must be 'free' or 'pro'.")
+    if plan == "pro":
+        raise HTTPException(
+            status_code=403,
+            detail="Upgrading to Pro requires verified payment via /api/payments/verify.",
+        )
 
     client = get_supabase_client()
     now = datetime.now(timezone.utc).isoformat()
@@ -174,9 +176,7 @@ async def upgrade_subscription(request: Request, req: UpgradeRequest, x_user_id:
 
 @router.post("/increment-usage")
 @limiter.limit("60/minute")
-async def track_usage(request: Request, req: UsageIncrementRequest, x_user_id: Optional[str] = Header(None)):
-    if not x_user_id:
-        raise HTTPException(status_code=401, detail="Header 'X-User-Id' is missing.")
+async def track_usage(request: Request, req: UsageIncrementRequest, x_user_id: str = Depends(get_verified_user_id)):
     
     feature = req.feature.lower().strip()
     increment_usage(x_user_id, feature)

@@ -10,6 +10,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { authFetch } from '../lib/authFetch';
 
 // The URL of the running scheduler FastAPI service (set in .env)
 const SCHEDULER_API_URL =
@@ -164,7 +165,7 @@ export function useScheduler() {
     setTriggerError(null);
 
     try {
-      const res = await fetch(`${SCHEDULER_API_URL}/api/scheduler/run`, {
+      const res = await authFetch(`${SCHEDULER_API_URL}/api/scheduler/run`, {
         method: 'POST',
         signal: AbortSignal.timeout(8000),
       });
@@ -193,7 +194,7 @@ export function useScheduler() {
       if (configLoading) return;
       setConfigLoading(true);
       try {
-        const res = await fetch(`${SCHEDULER_API_URL}/api/scheduler/config`, {
+        const res = await authFetch(`${SCHEDULER_API_URL}/api/scheduler/config`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ interval_hours: hours }),

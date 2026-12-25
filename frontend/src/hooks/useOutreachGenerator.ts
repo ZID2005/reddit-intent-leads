@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { usePreferences } from './usePreferences';
+import { authFetch } from '../lib/authFetch';
 
 const SCHEDULER_API_URL =
   import.meta.env.VITE_SCHEDULER_API_URL || 'http://localhost:8000';
@@ -38,11 +39,10 @@ export function useOutreachGenerator() {
     setError(null);
 
     try {
-      const response = await fetch(`${SCHEDULER_API_URL}/api/outreach/generate`, {
+      const response = await authFetch(`${SCHEDULER_API_URL}/api/outreach/generate`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(userId ? { 'X-User-Id': userId } : {}),
         },
         body: JSON.stringify({
           post_id: lead.post_id,

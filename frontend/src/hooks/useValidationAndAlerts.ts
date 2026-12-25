@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react';
+import { authFetch } from '../lib/authFetch';
 
 const API_BASE = import.meta.env.VITE_SCHEDULER_API_URL || 'http://localhost:8000';
 
@@ -69,9 +70,9 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
     setError(null);
     try {
       const [testsRes, prefsRes, outboxRes] = await Promise.all([
-        fetch(`${API_BASE}/api/validation/tests?workspace_id=${encodeURIComponent(workspaceId)}&project_id=${encodeURIComponent(projectId)}`),
-        fetch(`${API_BASE}/api/notifications/preferences?user_id=${encodeURIComponent(userId)}`),
-        fetch(`${API_BASE}/api/notifications/outbox?user_id=${encodeURIComponent(userId)}`),
+        authFetch(`${API_BASE}/api/validation/tests?workspace_id=${encodeURIComponent(workspaceId)}&project_id=${encodeURIComponent(projectId)}`),
+        authFetch(`${API_BASE}/api/notifications/preferences?user_id=${encodeURIComponent(userId)}`),
+        authFetch(`${API_BASE}/api/notifications/outbox?user_id=${encodeURIComponent(userId)}`),
       ]);
       if (!testsRes.ok || !prefsRes.ok || !outboxRes.ok) {
         throw new Error('Could not load validation or alert settings.');
@@ -105,7 +106,7 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
     consent_confirmed: boolean;
   }) => {
     setError(null);
-    const res = await fetch(`${API_BASE}/api/validation/tests`, {
+    const res = await authFetch(`${API_BASE}/api/validation/tests`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -123,7 +124,7 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
 
   const updateDecision = useCallback(async (testId: string, decision: string, rationale: string) => {
     setError(null);
-    const res = await fetch(`${API_BASE}/api/validation/tests/${testId}/decision`, {
+    const res = await authFetch(`${API_BASE}/api/validation/tests/${testId}/decision`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ decision, rationale }),
@@ -135,7 +136,7 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
   const savePrefs = useCallback(async (next: Partial<NotificationPrefsItem>) => {
     if (!prefs) return;
     setError(null);
-    const res = await fetch(`${API_BASE}/api/notifications/preferences`, {
+    const res = await authFetch(`${API_BASE}/api/notifications/preferences`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...prefs, ...next, user_id: userId, workspace_id: workspaceId }),
@@ -147,7 +148,7 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
 
   const generateLinkCode = useCallback(async () => {
     setError(null);
-    const res = await fetch(`${API_BASE}/api/notifications/telegram/link-code`, {
+    const res = await authFetch(`${API_BASE}/api/notifications/telegram/link-code`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: userId, workspace_id: workspaceId }),

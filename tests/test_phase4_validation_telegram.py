@@ -198,16 +198,21 @@ class TestPhase4ValidationAndTelegram(unittest.TestCase):
         self.assertTrue(self.nstore.get_preferences("u-4").paused)
 
     def test_phase4_routers_end_to_end(self):
+        import backend.auth_deps as auth_deps
+
         app = FastAPI()
         app.include_router(vr.validation_router)
         app.include_router(vr.notifications_router)
 
         orig_v, orig_n, orig_t = vr._validation_store_override, vr._notification_store_override, vr._telegram_client_override
+        orig_ver, orig_mem = auth_deps._token_verifier_override, auth_deps._membership_checker_override
         vr._validation_store_override = self.vstore
         vr._notification_store_override = self.nstore
         vr._telegram_client_override = TelegramDeliveryClient(bot_token="")
+        auth_deps._token_verifier_override = lambda tok: "founder-1" if tok == "founder-tok" else None
+        auth_deps._membership_checker_override = lambda uid, ws: uid == "founder-1" and ws == "synthetic-demo"
         try:
-            client = TestClient(app)
+            client = TestClient(app, headers={"Authorization": "Bearer founder-tok"})
             # Create validation experiment
             rt = client.post("/api/validation/tests", json={
                 "hypothesis": "Studios pay for zero-login client approvals",
@@ -258,6 +263,8 @@ class TestPhase4ValidationAndTelegram(unittest.TestCase):
             vr._validation_store_override = orig_v
             vr._notification_store_override = orig_n
             vr._telegram_client_override = orig_t
+            auth_deps._token_verifier_override = orig_ver
+            auth_deps._membership_checker_override = orig_mem
 
 
 if __name__ == "__main__":

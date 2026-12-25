@@ -1,47 +1,73 @@
-# SignalRadar (Reddit Intent Leads)
+# SignalRadar 2.0
 
-Evidence-focused market intelligence and lead-discovery workspace built on Reddit RSS ingestion, LLM scoring, and a React dashboard.
+Evidence-backed, multi-source market intelligence and lead-discovery workspace built on top of the original Reddit intent lead pipeline.
 
-## Verified Current Stack
+## Verified Stack
 
 - **Frontend:** React 19, Vite, TypeScript, Tailwind CSS (`frontend/`)
+  - Original lead-discovery workflow preserved (`/dashboard`, `/pipeline`, `/analytics`, `/saved`, `/contacts`, `/profile`)
+  - SignalRadar 2.0 Intelligence workspace (`/intelligence`: Opportunities, Signals, Alternatives, Validation, Telegram Alerts)
 - **Backend API & Scheduler:** Python, FastAPI, APScheduler, slowapi (`backend/app_entry.py`, `backend/scheduler.py`)
-- **Ingestion & Pre-filtering:** Reddit RSS collector (`backend/rss_collector.py`), parser (`backend/reddit_parser.py`), heuristic qualifier (`backend/lead_qualifier.py`)
-- **Scoring:** Groq Chat Completions REST API (`app/scorer.py`)
-- **Database & Auth:** Supabase PostgreSQL & Auth (migrations in `backend/*.sql`)
-- **Optional Integrations:** Resend transactional OTP email (`backend/email_service.py`), Razorpay billing (`backend/payment_router.py`)
-- **Legacy Note:** `dashboard/app.py` is an empty placeholder from an earlier Streamlit prototype. `app/pipeline.py` and `app/database.py` are legacy modules kept alongside `run_pipeline.py` and `backend/database.py`.
+- **Ingestion (Phase 1):** Canonical `source_observations` & `source_connections` contract, policy-gated adapters, CSV/JSON fixture importer (`backend/sources/`, `backend/import_fixture.py`)
+- **Scoring & Evidence (Phase 2):** Versioned multi-dimension Pydantic scorer (`relevance`, `pain_severity`, `urgency`, `purchase_intent` nullable + verbatim quote verification + token budget cap) via Groq (`qwen/qwen3.8-27b` default) or any OpenAI-compatible endpoint (`backend/intelligence/`, `backend/score_observations.py`)
+- **Clustering (Phase 3):** Deterministic topic/similarity clusters, duplicate copy exclusion, counterevidence, alternatives labeled as user-reported claims, save/merge/split with history (`backend/intelligence/clustering.py`, `backend/intelligence_router.py`)
+- **Validation & Alerts (Phase 4):** Consent-gated hypothesis/interview/go-no-go tracker + opt-in Telegram bot alerts with one-time hashed link codes, quiet hours, timezone, outbox dedupe, `429` retry handling, and idempotent callbacks (`backend/validation/`, `backend/notifications/`, `backend/validation_router.py`)
+- **Security & Isolation (Phase 5):** Verified Supabase Bearer JWT auth (`backend/auth_deps.py`), admin-key or JWT guards on scheduler/email-test endpoints, blocked unverified Pro self-upgrades, fail-closed usage checks, optional `TELEGRAM_WEBHOOK_SECRET`, and `workspaces` / `memberships` RLS (`005_workspaces_and_rls.sql`)
+- **Database:** Supabase PostgreSQL with versioned additive migrations in `backend/migrations/` (`000`–`005`)
 
-## Local Development
+## Environment Variables (Backend `.env`)
 
-### Backend
+Required:
+- `SUPABASE_URL`
+- `SUPABASE_KEY` (`service_role` key)
+- `GROQ_API_KEY` (default LLM provider)
 
-Install dependencies from `backend/requirements.txt` (not the root freeze file):
+Optional:
+- `GROQ_MODEL` / `GROQ_MODEL_V2` (default `qwen/qwen3.8-27b`)
+- `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` (optional OpenAI-compatible provider override)
+- `SCHEDULER_ADMIN_KEY` (optional admin key for `POST /api/scheduler/run`, `/config`, and `/api/auth/email/test`)
+- `TELEGRAM_BOT_TOKEN` (server-side only; runs in mock mode when unset)
+- `TELEGRAM_WEBHOOK_SECRET` (recommended for webhook verification via `X-Telegram-Bot-Api-Secret-Token`)
+- `RESEND_API_KEY`, `RESEND_FROM_EMAIL`
+- `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` (deferred until billing is activated)
+- `SCHEDULER_API_PORT` (default `8000`), `APP_ENV` (default `development`), `ALLOWED_ORIGINS`
+
+Frontend (`frontend/.env`):
+- `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SCHEDULER_API_URL`
+- Optional dev override: `VITE_DEV_FORCE_PRO=true` (disabled by default)
+
+## Local Workflows
 
 ```bash
+# Backend deps & server
 pip install -r backend/requirements.txt
 python -m backend.app_entry
+
+# Replayable synthetic import & v2 scoring
+python -m backend.import_fixture backend/fixtures/synthetic_observations.json --store memory
+python -m backend.score_observations --workspace synthetic-demo --project design-approvals --limit 10
+
+# Frontend dev & build
+cd frontend && npm install && npm run build
+
+# Offline test suite
+python -m pytest -v
 ```
 
-Copy `backend/.env.example` to `.env` at the project root and fill in required values (`SUPABASE_URL`, `SUPABASE_KEY`, `GROQ_API_KEY`). Optionally set `SCHEDULER_API_PORT` (default `8000`) and `APP_ENV` (default `development`).
+## Migrations (`backend/migrations/`)
 
-### Frontend
+1. `000_baseline_supabase_fixes.sql` — removes `anon` policies, creates `email_verifications`, `subscriptions`, `usage_tracking`, `daily_usage`
+2. `001_source_observations.sql` — `source_connections`, `source_observations`
+3. `002_scoring_and_evidence.sql` — `analysis_runs`, `signal_scores`, `evidence_refs`
+4. `003_problem_clusters.sql` — `problem_clusters`, `cluster_members`
+5. `004_validation_and_telegram.sql` — `validation_tests`, `user_feedback`, `notification_preferences`, `notification_outbox`
+6. `005_workspaces_and_rls.sql` — `workspaces`, `memberships` (seeds `synthetic-demo`)
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+## Known Limitations
 
-Configure `frontend/.env` with `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_SCHEDULER_API_URL`.
-
-### Tests & Checks
-
-```bash
-pytest -v
-cd frontend && npm run build
-```
-
-## Status
-
-Active baseline on branch `feat/signalradar-2`. Evolving incrementally toward SignalRadar 2.0 (see `DEPLOYMENT.md` for production deployment notes).
+- Legacy `public.posts` remains a shared feed across `authenticated` users (no `user_id` column yet); v2 tables (`source_observations`, `signal_scores`, `problem_clusters`, `validation_tests`, etc.) are workspace-isolated and default-deny for client keys.
+- `synthetic-demo` has no assigned owner; access it via `SCHEDULER_ADMIN_KEY` or assign a membership row in `public.memberships`.
+- Social platform adapters (Reddit commercial API, X API, LinkedIn) remain disabled until explicit API access/approval is granted.
+- Groq free tier enforces org-level RPM/TPM limits (`~10 RPM / 8K TPM` on `qwen/qwen3.8-27b`); batch scoring automatically marks `429` items `failed_retryable` with capped backoff.
+- Razorpay billing credentials are not configured in local `.env` (deferred by design).
+- Research observation counts are sample signals only and must never be extrapolated to total market size.

@@ -4,15 +4,25 @@ from fastapi.testclient import TestClient
 from datetime import datetime, timezone, timedelta
 
 # Import the FastAPI app and subscription/payment state
+import backend.auth_deps as auth_deps
 from backend.app_entry import app
 import backend.subscription_service as sub_service
 import backend.payment_router as payment_router
+
+def _auth(user_id: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer test-token:{user_id}"}
 
 class TestPaymentRouter(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
         # Clear in-memory fallbacks
         sub_service._IN_MEMORY_SUBSCRIPTIONS.clear()
+
+        # Verify fake Bearer tokens offline (`Bearer test-token:<uid>` -> <uid>)
+        self._orig_verifier = auth_deps._token_verifier_override
+        auth_deps._token_verifier_override = (
+            lambda tok: tok.split("test-token:", 1)[1] if tok.startswith("test-token:") else None
+        )
         
         # Setup mock for Razorpay client and keys
         self.patcher_key_id = patch("backend.payment_router.RAZORPAY_KEY_ID", "rzp_test_key_id")
@@ -34,6 +44,7 @@ class TestPaymentRouter(unittest.TestCase):
         payment_router.razorpay_client = self.mock_rz_client
 
     def tearDown(self):
+        auth_deps._token_verifier_override = self._orig_verifier
         self.patcher_key_id.stop()
         self.patcher_key_secret.stop()
         self.patcher_sub_db.stop()
@@ -42,13 +53,13 @@ class TestPaymentRouter(unittest.TestCase):
     def test_create_order_unauthorized(self):
         response = self.client.post("/api/payments/create-order", json={"plan": "pro"})
         self.assertEqual(response.status_code, 401)
-        self.assertIn("Header 'X-User-Id' is missing.", response.json()["detail"])
+        self.assertIn("Authorization", response.json()["detail"])
 
     def test_create_order_invalid_plan(self):
         response = self.client.post(
             "/api/payments/create-order",
             json={"plan": "enterprise"},
-            headers={"X-User-Id": "user_123"}
+            headers=_auth("user_123")
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("Only 'pro' plan upgrades are supported", response.json()["detail"])
@@ -63,7 +74,7 @@ class TestPaymentRouter(unittest.TestCase):
         response = self.client.post(
             "/api/payments/create-order",
             json={"plan": "pro"},
-            headers={"X-User-Id": "user_already_pro"}
+            headers=_auth("user_already_pro")
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("already subscribed to the Pro plan", response.json()["detail"])
@@ -75,7 +86,7 @@ class TestPaymentRouter(unittest.TestCase):
         response = self.client.post(
             "/api/payments/create-order",
             json={"plan": "pro"},
-            headers={"X-User-Id": "user_free"}
+            headers=_auth("user_free")
         )
         self.assertEqual(response.status_code, 200)
         data = response.json()
@@ -114,7 +125,7 @@ class TestPaymentRouter(unittest.TestCase):
                 "razorpay_payment_id": "pay_XYZ",
                 "razorpay_signature": "sig_XYZ"
             },
-            headers={"X-User-Id": "user_free"}
+            headers=_auth("user_free")
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("Invalid payment signature.", response.json()["detail"])
@@ -137,7 +148,7 @@ class TestPaymentRouter(unittest.TestCase):
                 "razorpay_payment_id": "pay_XYZ",
                 "razorpay_signature": "sig_XYZ"
             },
-            headers={"X-User-Id": user_id}
+            headers=_auth(user_id)
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"success": True, "plan": "pro"})
@@ -155,7 +166,7 @@ class TestPaymentRouter(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
 
     def test_get_status_default_free(self):
-        response = self.client.get("/api/payments/status", headers={"X-User-Id": "user_unknown"})
+        response = self.client.get("/api/payments/status", headers=_auth("user_unknown"))
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["plan"], "free")
@@ -171,7 +182,7 @@ class TestPaymentRouter(unittest.TestCase):
             "expires_at": expires_str
         }
         
-        response = self.client.get("/api/payments/status", headers={"X-User-Id": user_id})
+        response = self.client.get("/api/payments/status", headers=_auth(user_id))
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["plan"], "pro")

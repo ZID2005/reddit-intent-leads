@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { AlternativeItem, OpportunityCard, SignalItem } from '../types/intelligence';
+import { authFetch } from '../lib/authFetch';
 
 const API_BASE = import.meta.env.VITE_SCHEDULER_API_URL || 'http://localhost:8000';
 
@@ -55,9 +56,9 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
       });
 
       const [sigRes, oppRes, altRes] = await Promise.all([
-        fetch(`${API_BASE}/api/intelligence/signals?${sigParams.toString()}`),
-        fetch(`${API_BASE}/api/intelligence/opportunities?${oppParams.toString()}`),
-        fetch(`${API_BASE}/api/intelligence/alternatives?${altParams.toString()}`),
+        authFetch(`${API_BASE}/api/intelligence/signals?${sigParams.toString()}`),
+        authFetch(`${API_BASE}/api/intelligence/opportunities?${oppParams.toString()}`),
+        authFetch(`${API_BASE}/api/intelligence/alternatives?${altParams.toString()}`),
       ]);
 
       if (!sigRes.ok || !oppRes.ok || !altRes.ok) {
@@ -89,7 +90,7 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
     setRebuilding(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/api/intelligence/clusters/rebuild`, {
+      const res = await authFetch(`${API_BASE}/api/intelligence/clusters/rebuild`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -108,7 +109,7 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
 
   const toggleSaveCluster = useCallback(async (clusterId: string, nextSaved: boolean) => {
     try {
-      const res = await fetch(`${API_BASE}/api/intelligence/clusters/${clusterId}/save`, {
+      const res = await authFetch(`${API_BASE}/api/intelligence/clusters/${clusterId}/save`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ is_saved: nextSaved }),

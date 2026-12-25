@@ -2,6 +2,7 @@ import logging
 import requests
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Request
+from backend.auth_deps import get_verified_user_id
 from backend.scheduler import limiter
 from pydantic import BaseModel, Field
 from backend.config import GROQ_API_KEY, GROQ_MODEL
@@ -41,15 +42,12 @@ def get_groq_api_key() -> str:
 async def generate_outreach(
     request: Request,
     req: OutreachGenerateRequest,
-    api_key: str = Depends(get_groq_api_key)
+    api_key: str = Depends(get_groq_api_key),
+    x_user_id: str = Depends(get_verified_user_id),
 ) -> OutreachGenerateResponse:
     """
     Generate an AI outreach message on-demand for a given lead, tailored to the selected channel.
     """
-    x_user_id = request.headers.get("x-user-id")
-    if not x_user_id:
-        raise HTTPException(status_code=401, detail="Header 'X-User-Id' is required.")
-
     from backend.subscription_service import can_generate_outreach, increment_usage
     if not can_generate_outreach(x_user_id):
         raise HTTPException(

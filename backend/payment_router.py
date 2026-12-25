@@ -4,9 +4,11 @@ import time
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from pydantic import BaseModel
-from fastapi import APIRouter, HTTPException, Header, Request
+from fastapi import APIRouter, HTTPException, Depends, Request
 
 import razorpay
+
+from backend.auth_deps import get_verified_user_id
 
 from backend.subscription_service import (
     get_user_plan,
@@ -44,9 +46,7 @@ class VerifyPaymentRequest(BaseModel):
 
 @router.post("/create-order")
 @limiter.limit("10/minute")
-async def create_payment_order(request: Request, req: CreateOrderRequest, x_user_id: Optional[str] = Header(None)):
-    if not x_user_id:
-        raise HTTPException(status_code=401, detail="Header 'X-User-Id' is missing.")
+async def create_payment_order(request: Request, req: CreateOrderRequest, x_user_id: str = Depends(get_verified_user_id)):
     
     if not RAZORPAY_KEY_ID or not RAZORPAY_KEY_SECRET or razorpay_client is None:
         logger.error("Attempted payment order creation but Razorpay is not configured.")
@@ -96,9 +96,7 @@ async def create_payment_order(request: Request, req: CreateOrderRequest, x_user
 
 @router.post("/verify")
 @limiter.limit("10/minute")
-async def verify_payment(request: Request, req: VerifyPaymentRequest, x_user_id: Optional[str] = Header(None)):
-    if not x_user_id:
-        raise HTTPException(status_code=401, detail="Header 'X-User-Id' is missing.")
+async def verify_payment(request: Request, req: VerifyPaymentRequest, x_user_id: str = Depends(get_verified_user_id)):
 
     if not RAZORPAY_KEY_ID or not RAZORPAY_KEY_SECRET or razorpay_client is None:
         logger.error("Attempted signature verification but Razorpay is not configured.")
@@ -189,9 +187,7 @@ async def verify_payment(request: Request, req: VerifyPaymentRequest, x_user_id:
 
 @router.get("/status")
 @limiter.limit("60/minute")
-async def get_payment_status(request: Request, x_user_id: Optional[str] = Header(None)):
-    if not x_user_id:
-        raise HTTPException(status_code=401, detail="Header 'X-User-Id' is missing.")
+async def get_payment_status(request: Request, x_user_id: str = Depends(get_verified_user_id)):
 
     client = get_supabase_client()
     plan = "free"

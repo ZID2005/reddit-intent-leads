@@ -14,6 +14,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Request, Depends
+from backend.auth_deps import require_admin_or_verified_user
 from pydantic import BaseModel, EmailStr, Field
 
 from backend.config import (
@@ -532,7 +533,7 @@ def check_verification(body: CheckVerificationRequest, request: Request) -> dict
 
 @router.post("/email/test")
 @limiter.limit("5/minute")
-def test_email(body: TestEmailRequest, request: Request) -> dict[str, str]:
+def test_email(body: TestEmailRequest, request: Request, _auth_user: str = Depends(require_admin_or_verified_user)) -> dict[str, str]:
     """Sends a mock test email to check Resend configuration."""
     sent = send_verification_email(body.email, "123456")
     if not sent:

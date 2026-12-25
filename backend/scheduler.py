@@ -33,7 +33,8 @@ from typing import Any
 import uvicorn
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
+from backend.auth_deps import require_admin_or_verified_user
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import Limiter
@@ -639,7 +640,7 @@ def get_status() -> dict[str, Any]:
 
 
 @app.post("/api/scheduler/run")
-def trigger_run() -> dict[str, str]:
+def trigger_run(_auth_user: str = Depends(require_admin_or_verified_user)) -> dict[str, str]:
     """Immediately trigger a pipeline run in a background thread."""
     if STATE.status == "running":
         raise HTTPException(status_code=409, detail="Pipeline is already running.")
@@ -650,7 +651,7 @@ def trigger_run() -> dict[str, str]:
 
 
 @app.post("/api/scheduler/config")
-def update_config(body: ConfigRequest) -> dict[str, Any]:
+def update_config(body: ConfigRequest, _auth_user: str = Depends(require_admin_or_verified_user)) -> dict[str, Any]:
     """Change the scheduler interval. Immediately reschedules the next run."""
     if body.interval_hours not in SCHEDULER_VALID_INTERVALS:
         raise HTTPException(

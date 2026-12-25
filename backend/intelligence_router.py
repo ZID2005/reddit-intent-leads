@@ -10,8 +10,10 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+
+from backend.auth_deps import enforce_workspace_access, require_admin_or_verified_user
 
 from backend.intelligence.cluster_store import (
     ClusterStore,
@@ -152,7 +154,9 @@ def list_signals(
     status: Optional[str] = Query(None),
     min_relevance: Optional[int] = Query(None, ge=0, le=100),
     include_duplicates: bool = Query(True),
+    auth_user: str = Depends(require_admin_or_verified_user),
 ) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, workspace_id)
     try:
         observations, scores_by_obs, refs_by_score = _load_all(workspace_id, project_id)
     except Exception as exc:
@@ -209,7 +213,9 @@ def list_opportunities(
     project_id: str = Query("design-approvals"),
     freshness: Optional[str] = Query(None),
     saved_only: bool = Query(False),
+    auth_user: str = Depends(require_admin_or_verified_user),
 ) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, workspace_id)
     try:
         store = _get_cluster_store()
         clusters = store.list_clusters(workspace_id=workspace_id, project_id=project_id)
@@ -267,7 +273,9 @@ def list_opportunities(
 def list_alternatives(
     workspace_id: str = Query("synthetic-demo"),
     project_id: str = Query("design-approvals"),
+    auth_user: str = Depends(require_admin_or_verified_user),
 ) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, workspace_id)
     try:
         store = _get_cluster_store()
         clusters = store.list_clusters(workspace_id=workspace_id, project_id=project_id)
@@ -282,7 +290,11 @@ def list_alternatives(
 
 
 @router.post("/clusters/rebuild")
-def rebuild_clusters(body: RebuildRequest) -> dict[str, Any]:
+def rebuild_clusters(
+    body: RebuildRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, body.workspace_id)
     try:
         store = _get_cluster_store()
         existing = {
@@ -311,16 +323,26 @@ def rebuild_clusters(body: RebuildRequest) -> dict[str, Any]:
 
 
 @router.post("/clusters/{cluster_id}/save")
-def toggle_saved_cluster(cluster_id: str, body: SaveToggleRequest) -> dict[str, Any]:
-    try:
-        updated = _get_cluster_store().set_saved(cluster_id, body.is_saved)
-    except KeyError:
+def toggle_saved_cluster(
+    cluster_id: str,
+    body: SaveToggleRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    store = _get_cluster_store()
+    existing = store.get_cluster(cluster_id)
+    if existing is None:
         raise HTTPException(status_code=404, detail="Cluster not found.")
+    enforce_workspace_access(auth_user, existing.workspace_id)
+    updated = store.set_saved(cluster_id, body.is_saved)
     return updated.model_dump(mode="json")
 
 
 @router.post("/clusters/merge")
-def merge_cluster_endpoint(body: MergeClustersRequest) -> dict[str, Any]:
+def merge_cluster_endpoint(
+    body: MergeClustersRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, body.workspace_id)
     try:
         observations, scores_by_obs, refs_by_score = _load_all(body.workspace_id, body.project_id)
         bundles_by_id = {b.observation.id: b for b in _to_scored_bundles(observations, scores_by_obs, refs_by_score)}
@@ -338,7 +360,12 @@ def merge_cluster_endpoint(body: MergeClustersRequest) -> dict[str, Any]:
 
 
 @router.post("/clusters/{cluster_id}/split")
-def split_cluster_endpoint(cluster_id: str, body: SplitClusterRequest) -> dict[str, Any]:
+def split_cluster_endpoint(
+    cluster_id: str,
+    body: SplitClusterRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, body.workspace_id)
     try:
         observations, scores_by_obs, refs_by_score = _load_all(body.workspace_id, body.project_id)
         bundles_by_id = {b.observation.id: b for b in _to_scored_bundles(observations, scores_by_obs, refs_by_score)}

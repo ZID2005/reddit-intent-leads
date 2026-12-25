@@ -224,6 +224,8 @@ class TestPhase3Clustering(unittest.TestCase):
         self.assertTrue(len(by_name["Asana"]["evidence_quotes"]) >= 1)
 
     def test_intelligence_router_endpoints_end_to_end(self):
+        import backend.auth_deps as auth_deps
+
         store = InMemoryClusterStore()
         bundles = [self.b1, self.b2, self.b3, self.b_dup]
         obs_list = [b.observation for b in bundles]
@@ -235,10 +237,14 @@ class TestPhase3Clustering(unittest.TestCase):
 
         orig_store = intel_router._cluster_store_override
         orig_loader = intel_router._bundle_loader_override
+        orig_ver = auth_deps._token_verifier_override
+        orig_mem = auth_deps._membership_checker_override
         intel_router._cluster_store_override = store
         intel_router._bundle_loader_override = lambda ws, proj: (obs_list, scores_by_obs, refs_by_score)
+        auth_deps._token_verifier_override = lambda tok: "user-3" if tok == "valid-tok" else None
+        auth_deps._membership_checker_override = lambda uid, ws: uid == "user-3" and ws == "ws-3"
         try:
-            client = TestClient(app)
+            client = TestClient(app, headers={"Authorization": "Bearer valid-tok"})
             # Rebuild
             r_reb = client.post(
                 "/api/intelligence/clusters/rebuild",
@@ -274,6 +280,8 @@ class TestPhase3Clustering(unittest.TestCase):
         finally:
             intel_router._cluster_store_override = orig_store
             intel_router._bundle_loader_override = orig_loader
+            auth_deps._token_verifier_override = orig_ver
+            auth_deps._membership_checker_override = orig_mem
 
 
 if __name__ == "__main__":

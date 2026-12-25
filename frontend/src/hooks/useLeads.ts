@@ -77,7 +77,7 @@ export function useLeads() {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const user = session?.user;
-      const isPro = user?.user_metadata?.plan?.toLowerCase() === 'pro' || import.meta.env.DEV;
+      const isPro = user?.user_metadata?.plan?.toLowerCase() === 'pro' || import.meta.env.VITE_DEV_FORCE_PRO === 'true';
 
       let query = supabase.from('posts').select('status').order('created_at', { ascending: false });
       if (!isPro) {
@@ -102,7 +102,7 @@ export function useLeads() {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const user = session?.user;
-      const isPro = user?.user_metadata?.plan?.toLowerCase() === 'pro' || import.meta.env.DEV;
+      const isPro = user?.user_metadata?.plan?.toLowerCase() === 'pro' || import.meta.env.VITE_DEV_FORCE_PRO === 'true';
 
       let query = supabase
         .from('posts')

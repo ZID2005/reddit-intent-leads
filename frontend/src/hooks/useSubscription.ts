@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { authFetch } from '../lib/authFetch';
 
 const SCHEDULER_API_URL = import.meta.env.VITE_SCHEDULER_API_URL || 'http://localhost:8000';
 
@@ -40,11 +41,7 @@ export function useSubscription(userId?: string) {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`${SCHEDULER_API_URL}/api/subscription/status`, {
-        headers: {
-          'X-User-Id': userId,
-        },
-      });
+      const response = await authFetch(`${SCHEDULER_API_URL}/api/subscription/status`);
       if (!response.ok) throw new Error('Failed to fetch subscription status');
       const data = await response.json();
       setSubscription(data);
@@ -59,11 +56,10 @@ export function useSubscription(userId?: string) {
   const incrementUsage = useCallback(async (feature: 'ai_generations' | 'csv_exports' | 'leads_viewed' | 'notifications_sent') => {
     if (!userId) return;
     try {
-      const response = await fetch(`${SCHEDULER_API_URL}/api/subscription/increment-usage`, {
+      const response = await authFetch(`${SCHEDULER_API_URL}/api/subscription/increment-usage`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-User-Id': userId,
         },
         body: JSON.stringify({ feature }),
       });
@@ -79,11 +75,10 @@ export function useSubscription(userId?: string) {
     if (!userId) return;
     setLoading(true);
     try {
-      const response = await fetch(`${SCHEDULER_API_URL}/api/subscription/upgrade`, {
+      const response = await authFetch(`${SCHEDULER_API_URL}/api/subscription/upgrade`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-User-Id': userId,
         },
         body: JSON.stringify({ plan: targetPlan }),
       });
@@ -108,7 +103,7 @@ export function useSubscription(userId?: string) {
     fetchStatus();
   }, [fetchStatus]);
 
-  const isPro = subscription?.plan === 'pro' || import.meta.env.DEV;
+  const isPro = subscription?.plan === 'pro' || import.meta.env.VITE_DEV_FORCE_PRO === 'true';
   const canGenerateOutreach = isPro || (subscription ? subscription.usage.ai_generations_today < 5 : true);
   const canExportCSV = isPro || (subscription ? subscription.usage.csv_exports_today < 2 : true);
 
