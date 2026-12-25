@@ -17,12 +17,12 @@ const headlineContainer = {
 };
 
 const wordVariant: Variants = {
-  hidden: { y: '110%', opacity: 0 },
+  hidden: { y: 12, opacity: 0 },
   visible: { 
-    y: '0%', 
+    y: 0, 
     opacity: 1, 
     transition: { 
-      duration: 0.6, 
+      duration: 0.4, 
       ease: [0.22, 1, 0.36, 1] 
     } 
   }
@@ -75,13 +75,13 @@ export function Pricing({ onSelectTier }: PricingProps) {
           <motion.h2
             initial="hidden"
             whileInView="visible"
-            viewport={{ once: true }}
+            viewport={{ once: true, amount: 0.1 }}
             variants={headlineContainer}
-            className="text-3xl md:text-5xl font-bold font-display tracking-tight text-white select-none py-1 overflow-hidden"
+            className="text-3xl md:text-5xl font-bold font-display tracking-tight text-white select-none py-1 leading-tight"
             style={{ letterSpacing: '-0.02em' }}
           >
             {"Choose Your Monitoring Scope".split(' ').map((w, i) => (
-              <span key={i} className="inline-block overflow-hidden mr-[0.25em] last:mr-0">
+              <span key={i} className="inline-block mr-[0.25em] last:mr-0">
                 <motion.span
                   variants={wordVariant}
                   className="inline-block"
@@ -94,7 +94,7 @@ export function Pricing({ onSelectTier }: PricingProps) {
           </motion.h2>
           
           <p className="text-sm md:text-base text-gray-500 max-w-sm mx-auto font-sans">
-            Billing processed securely via Polar.sh. Cancel anytime.
+            Cancel anytime. Billing upgrades are processed server-side once enabled.
           </p>
         </div>
 

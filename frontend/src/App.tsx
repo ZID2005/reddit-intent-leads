@@ -120,7 +120,7 @@ function App() {
           onLogout={handleLogout}
         />
       ) : view === 'intelligence' ? (
-        <IntelligencePage />
+        <IntelligencePage user={user} />
       ) : view === '404' ? (
         <ErrorOneDemo />
       ) : ['dashboard', 'analytics', 'saved', 'contacts', 'pipeline'].includes(view) ? (

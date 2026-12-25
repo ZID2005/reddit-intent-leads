@@ -8,97 +8,97 @@ const dashboardData = [
     metrics: [
       {
         id: 'm1',
-        label: 'Revenue',
-        value: '$48,200',
-        changePercent: 12.5,
-        icon: 'finance' as const,
+        label: 'Observations',
+        value: '21',
+        changePercent: 18.0,
+        icon: 'chart' as const,
       },
       {
         id: 'm2',
-        label: 'Visitors',
-        value: '8,430',
-        changePercent: 8.2,
+        label: 'Sources Live',
+        value: '6',
+        changePercent: 50.0,
         icon: 'users' as const,
       },
       {
         id: 'm3',
-        label: 'Orders',
-        value: '1,205',
-        changePercent: -3.1,
+        label: 'Verified Quotes',
+        value: '22',
+        changePercent: 100.0,
         icon: 'product' as const,
       },
       {
         id: 'm4',
-        label: 'Growth',
-        value: '24.8%',
-        changePercent: 4.6,
-        icon: 'chart' as const,
+        label: 'Copies Filtered',
+        value: '1',
+        changePercent: -100.0,
+        icon: 'finance' as const,
       },
     ],
     activities: [
       {
         id: 'a1',
-        title: 'Enterprise plan renewal',
+        title: 'Client approvals cluster refreshed',
         timestamp: '2 hours ago',
-        value: '+$2,400',
+        value: '4 independent',
         isPositive: true,
       },
       {
         id: 'a2',
-        title: 'Refund processed',
+        title: 'Duplicate copy excluded from counts',
         timestamp: '5 hours ago',
-        value: '-$180',
+        value: 'syn-005',
         isPositive: false,
       },
     ],
   },
   {
     id: 'month',
-    label: 'Monthly',
+    label: 'Snapshot',
     metrics: [
       {
         id: 'm1',
-        label: 'Revenue',
-        value: '$192,000',
-        changePercent: 18.3,
-        icon: 'finance' as const,
+        label: 'Legacy Leads',
+        value: '997',
+        changePercent: 12.4,
+        icon: 'chart' as const,
       },
       {
         id: 'm2',
-        label: 'Visitors',
-        value: '34,100',
-        changePercent: 14.7,
+        label: 'Scheduler Runs',
+        value: '88',
+        changePercent: 9.2,
         icon: 'users' as const,
       },
       {
         id: 'm3',
-        label: 'Orders',
-        value: '5,840',
-        changePercent: 6.2,
+        label: 'RLS Tables',
+        value: '19 / 19',
+        changePercent: 100.0,
         icon: 'product' as const,
       },
       {
         id: 'm4',
-        label: 'Growth',
-        value: '31.2%',
-        changePercent: 9.1,
-        icon: 'chart' as const,
+        label: 'Anon Leaks',
+        value: '0',
+        changePercent: 0,
+        icon: 'finance' as const,
       },
     ],
     activities: [
       {
         id: 'a1',
-        title: 'Q2 invoice paid',
-        timestamp: '1 day ago',
-        value: '+$12,000',
+        title: 'Stack Exchange & HN free APIs connected',
+        timestamp: 'Today',
+        value: '$0 / mo',
         isPositive: true,
       },
       {
         id: 'a2',
-        title: 'Ad spend adjustment',
-        timestamp: '2 days ago',
-        value: '-$850',
-        isPositive: false,
+        title: 'Zero-score error fallback eliminated',
+        timestamp: 'Today',
+        value: 'retryable',
+        isPositive: true,
       },
     ],
   },
@@ -111,10 +111,10 @@ interface FinalCtaProps {
 export function FinalCta({ onStart }: FinalCtaProps) {
   return (
     <PerformanceOverview
-      title="Elevate Your"
-      accentWord="Business Intelligence"
-      subtitle="Unlock real-time insights and make data-driven decisions with our unified analytics platform. Start optimizing your operations today."
-      ctaLabel="Start Free Trial"
+      title="Turn Scattered Signals Into"
+      accentWord="Evidence-Backed Decisions"
+      subtitle="Group recurring problems across permitted sources, verify every quote verbatim, and track validation experiments in one workspace. (Sample metrics shown reflect the SignalRadar 2.0 demo workspace, not total market size.)"
+      ctaLabel="Open Intelligence Workspace"
       onCtaClick={onStart}
       periods={dashboardData}
       defaultPeriodId="week"

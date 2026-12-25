@@ -57,7 +57,7 @@ export interface OutboxItem {
   created_at: string;
 }
 
-export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId = 'design-approvals', userId = 'demo-founder') {
+export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId = 'design-approvals', userId?: string) {
   const [tests, setTests] = useState<ValidationTestItem[]>([]);
   const [prefs, setPrefs] = useState<NotificationPrefsItem | null>(null);
   const [outbox, setOutbox] = useState<OutboxItem[]>([]);
@@ -66,6 +66,10 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
   const [error, setError] = useState<string | null>(null);
 
   const fetchAll = useCallback(async () => {
+    if (!userId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -134,7 +138,7 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
   }, [fetchAll]);
 
   const savePrefs = useCallback(async (next: Partial<NotificationPrefsItem>) => {
-    if (!prefs) return;
+    if (!prefs || !userId) return;
     setError(null);
     const res = await authFetch(`${API_BASE}/api/notifications/preferences`, {
       method: 'POST',
@@ -147,6 +151,9 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
   }, [prefs, userId, workspaceId]);
 
   const generateLinkCode = useCallback(async () => {
+    if (!userId) {
+      throw new Error('Sign in required to link Telegram alerts.');
+    }
     setError(null);
     const res = await authFetch(`${API_BASE}/api/notifications/telegram/link-code`, {
       method: 'POST',

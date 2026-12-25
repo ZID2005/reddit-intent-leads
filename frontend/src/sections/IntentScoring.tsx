@@ -46,12 +46,12 @@ export function IntentScoring() {
   };
 
   const wordVariant = {
-    hidden: { y: '110%', opacity: 0 },
+    hidden: { y: 12, opacity: 0 },
     visible: { 
-      y: '0%', 
+      y: 0, 
       opacity: 1, 
       transition: { 
-        duration: 0.6, 
+        duration: 0.4, 
         ease: [0.22, 1, 0.36, 1] as [number, number, number, number]
       } 
     }
@@ -286,12 +286,12 @@ export function IntentScoring() {
           <motion.h2
             initial="hidden"
             whileInView="visible"
-            viewport={{ once: true }}
+            viewport={{ once: true, amount: 0.1 }}
             variants={headlineContainer}
-            className="text-3xl md:text-5xl font-bold font-syne tracking-tight text-white select-none py-1 overflow-hidden leading-tight"
+            className="text-3xl md:text-5xl font-bold font-syne tracking-tight text-white select-none py-1 leading-tight"
           >
             {headline.split(' ').map((w, i) => (
-              <span key={i} className="inline-block overflow-hidden mr-[0.25em] last:mr-0">
+              <span key={i} className="inline-block mr-[0.25em] last:mr-0">
                 <motion.span
                   variants={wordVariant}
                   className="inline-block"

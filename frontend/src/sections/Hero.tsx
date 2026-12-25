@@ -58,7 +58,7 @@ export function Hero({ onStart, onWatchDemo }: HeroProps) {
   };
 
   return (
-    <section className="relative min-h-screen flex flex-col items-center justify-center text-center px-6 md:px-12 bg-[#070708] overflow-hidden select-none">
+    <section className="relative min-h-screen flex flex-col items-center justify-center text-center px-6 md:px-12 pb-24 bg-[#070708] overflow-hidden select-none">
       {/* WebGL Ferrofluid Background */}
       <Ferrofluid 
         colors={['#ffffff', '#ffffff', '#ffffff']}
@@ -180,7 +180,7 @@ export function Hero({ onStart, onWatchDemo }: HeroProps) {
         </motion.div>
 
         {/* Social Proof Pills - Slides up after buttons appear */}
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-8 md:pt-12">
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-4 md:pt-8">
           {[
             { value: "1,200+", label: "Signals Processed" },
             { value: "94%", label: "Accuracy Rate" },
@@ -221,7 +221,7 @@ export function Hero({ onStart, onWatchDemo }: HeroProps) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 0.5 }}
             exit={{ opacity: 0 }}
-            className="absolute bottom-8 left-1/2 -translate-x-1/2 cursor-pointer z-10"
+            className="absolute bottom-4 left-1/2 -translate-x-1/2 cursor-pointer z-10"
             onClick={() => {
               const el = document.getElementById('problem');
               if (el) el.scrollIntoView({ behavior: 'smooth' });

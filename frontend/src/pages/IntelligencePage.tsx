@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { User } from '@supabase/supabase-js';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -25,7 +26,7 @@ function scoreBadge(label: string, value: number | null) {
   );
 }
 
-export function IntelligencePage() {
+export function IntelligencePage({ user }: { user?: User | null }) {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<TabKey>('opportunities');
   const {
@@ -45,7 +46,7 @@ export function IntelligencePage() {
     createWorkspace,
     purgeExpired,
   } = useIntelligence();
-  const va = useValidationAndAlerts(filters.workspaceId, filters.projectId);
+  const va = useValidationAndAlerts(filters.workspaceId, filters.projectId, user?.id);
   const [newWsId, setNewWsId] = useState('');
   const [newWsName, setNewWsName] = useState('');
   const [purgeMsg, setPurgeMsg] = useState<string | null>(null);
@@ -689,13 +690,13 @@ export function IntelligencePage() {
                   value={newWsId}
                   onChange={e => setNewWsId(e.target.value)}
                   placeholder="workspace-id (lowercase)"
-                  className="bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-white placeholder:text-white/30 font-mono"
+                  className="bg-black/50 border border-white/10 rounded-lg px-3 py-1.5 min-w-[230px] flex-1 sm:flex-none sm:w-64 text-white placeholder:text-white/30 font-mono"
                 />
                 <input
                   value={newWsName}
                   onChange={e => setNewWsName(e.target.value)}
                   placeholder="Display name"
-                  className="bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-white placeholder:text-white/30"
+                  className="bg-black/50 border border-white/10 rounded-lg px-3 py-1.5 min-w-[180px] flex-1 sm:flex-none sm:w-52 text-white placeholder:text-white/30"
                 />
                 <button
                   type="submit"
@@ -748,9 +749,9 @@ export function IntelligencePage() {
 
                 <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 space-y-2">
                   <h3 className="text-sm font-semibold text-white">Source Connections & Cursors</h3>
-                  {health.source_connections.map(conn => (
+                  {health.source_connections.map((conn, idx) => (
                     <div
-                      key={`${conn.source_type}:${conn.connection_name}`}
+                      key={`${conn.source_type}:${conn.connection_name}:${conn.cursor ?? idx}`}
                       className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-xs font-mono flex flex-wrap justify-between gap-2"
                     >
                       <span className="text-white/80">
