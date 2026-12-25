@@ -1,0 +1,131 @@
+[
+  {
+    "external_id": "syn-001",
+    "source_type": "synthetic",
+    "title": "Looking for a client approval tool for a 6-person design studio",
+    "body": "We lose 4-5 hours every week chasing client sign-off across email threads and Slack. We have budget for something simple this quarter if it integrates with Figma.",
+    "published_at": "2026-12-20T09:15:00Z",
+    "language": "en",
+    "access_scope": "workspace",
+    "topic": "client_approvals",
+    "segment_hint": "small_design_team",
+    "tags": ["buying_intent", "workflow"]
+  },
+  {
+    "external_id": "syn-002",
+    "source_type": "interview",
+    "title": "Design agency feedback bottlenecks",
+    "body": "Approvals slip past Friday deadlines because clients reply to outdated PDFs in email. We tried Asana but clients refused to log in.",
+    "published_at": "2026-12-21T11:30:00Z",
+    "language": "en",
+    "access_scope": "private_import",
+    "topic": "client_approvals",
+    "segment_hint": "small_design_team",
+    "tags": ["pain_point", "competitor_gap"]
+  },
+  {
+    "external_id": "syn-003",
+    "source_type": "survey",
+    "title": "Survey Q4: Biggest operational bottleneck",
+    "body": "Tracking revision versions during client review rounds. Our spreadsheet breaks whenever two stakeholders leave conflicting comments.",
+    "published_at": "2026-12-21T16:00:00Z",
+    "language": "en",
+    "access_scope": "private_import",
+    "topic": "client_approvals",
+    "segment_hint": "small_design_team",
+    "tags": ["pain_point", "versioning"]
+  },
+  {
+    "external_id": "syn-004",
+    "source_type": "synthetic",
+    "title": "Email approvals actually work fine for us",
+    "body": "Honestly, our 4-person studio gets fast client approvals just using numbered PDF attachments in email. We would not pay for another portal.",
+    "published_at": "2026-12-22T08:45:00Z",
+    "language": "en",
+    "access_scope": "workspace",
+    "topic": "client_approvals",
+    "segment_hint": "small_design_team",
+    "tags": ["counterexample"]
+  },
+  {
+    "external_id": "syn-001",
+    "source_type": "synthetic",
+    "title": "Looking for a client approval tool for a 6-person design studio",
+    "body": "We lose 4-5 hours every week chasing client sign-off across email threads and Slack. We have budget for something simple this quarter if it integrates with Figma.",
+    "published_at": "2026-12-20T09:15:00Z",
+    "language": "en",
+    "access_scope": "workspace",
+    "topic": "client_approvals",
+    "tags": ["exact_duplicate"]
+  },
+  {
+    "external_id": "syn-005",
+    "source_type": "synthetic",
+    "title": "looking for a client approval tool for a 6-person design studio!",
+    "body": "We lose 4-5 hours every week chasing client sign-off across email threads and Slack... We have budget for something simple this quarter if it integrates with Figma!",
+    "published_at": "2026-12-22T14:20:00Z",
+    "language": "en",
+    "access_scope": "workspace",
+    "topic": "client_approvals",
+    "tags": ["near_duplicate_copy"]
+  },
+  {
+    "external_id": "syn-006",
+    "source_type": "support",
+    "title": "Ticket summary: Trello lacks approval audit log",
+    "body": "Customer asked whether we export timestamped sign-offs because Trello checklists do not prove which stakeholder approved the final file.",
+    "published_at": "2026-12-23T10:05:00Z",
+    "language": "en",
+    "access_scope": "private_import",
+    "topic": "client_approvals",
+    "segment_hint": "small_design_team",
+    "tags": ["competitor_gap", "audit_trail"]
+  },
+  {
+    "external_id": "syn-007",
+    "source_type": "synthetic",
+    "title": "Favorite keyboard shortcuts in design tools?",
+    "body": "Just curious what shortcuts everyone relies on day to day. No particular project issue, just swapping tips.",
+    "published_at": "2026-12-23T18:10:00Z",
+    "language": "en",
+    "access_scope": "workspace",
+    "topic": "general_discussion",
+    "tags": ["non_problem"]
+  },
+  {
+    "external_id": "syn-008",
+    "source_type": "interview",
+    "title": "Switching off Notion for client handoff",
+    "body": "Notion pages feel too cluttered for non-technical clients. Two clients missed legal disclaimer text before approving a print run, which cost us a reprint.",
+    "published_at": "2026-12-24T07:50:00Z",
+    "language": "en",
+    "access_scope": "private_import",
+    "topic": "client_approvals",
+    "segment_hint": "small_design_team",
+    "tags": ["pain_point", "competitor_gap", "cost_impact"]
+  },
+  {
+    "external_id": "syn-009",
+    "source_type": "synthetic",
+    "title": "Comparing Markup tools vs Frame.io for static mockups",
+    "body": "Need to decide before January kickoff whether Frame.io is overkill for static landing-page reviews or if a lighter guest-link tool is better.",
+    "published_at": "2026-12-24T13:25:00Z",
+    "language": "en",
+    "access_scope": "workspace",
+    "topic": "client_approvals",
+    "segment_hint": "small_design_team",
+    "tags": ["comparison", "urgency"]
+  },
+  {
+    "external_id": "syn-010",
+    "source_type": "survey",
+    "title": "Survey Q4: Tool budget note",
+    "body": "Would consider paying around $30-50/month if it eliminated status-check meetings and required zero client account creation.",
+    "published_at": "2026-12-24T17:40:00Z",
+    "language": "en",
+    "access_scope": "private_import",
+    "topic": "client_approvals",
+    "segment_hint": "small_design_team",
+    "tags": ["buying_intent", "willingness_to_pay"]
+  }
+]
