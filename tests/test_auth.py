@@ -63,11 +63,12 @@ class TestAuthOTP(unittest.TestCase):
         obj_confirmed.email_confirmed_at = "2026-07-17T00:00:00Z"
         self.assertTrue(_is_user_verified(obj_confirmed))
 
+    @patch("backend.auth_router.delete_expired_otps")
     @patch("backend.auth_router._get_supabase_user")
     @patch("backend.auth_router.get_otp_record")
     @patch("backend.auth_router.save_otp_record")
     @patch("backend.auth_router.send_verification_email")
-    def test_signup_already_verified(self, mock_send, mock_save, mock_get_rec, mock_get_user):
+    def test_signup_already_verified(self, mock_send, mock_save, mock_get_rec, mock_get_user, mock_cleanup):
         from fastapi import HTTPException
         # Mock user that already exists and is verified
         mock_user = {"email": "verified@test.com", "email_confirmed_at": "2026-07-17T00:00:00Z"}
@@ -82,11 +83,12 @@ class TestAuthOTP(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 400)
         self.assertIn("already registered and verified", ctx.exception.detail)
 
+    @patch("backend.auth_router.delete_expired_otps")
     @patch("backend.auth_router._get_supabase_user")
     @patch("backend.auth_router.get_otp_record")
     @patch("backend.auth_router.save_otp_record")
     @patch("backend.auth_router.send_verification_email")
-    def test_signup_resend_rate_limit(self, mock_send, mock_save, mock_get_rec, mock_get_user):
+    def test_signup_resend_rate_limit(self, mock_send, mock_save, mock_get_rec, mock_get_user, mock_cleanup):
         from fastapi import HTTPException
         # Mock user does not exist
         mock_get_user.return_value = None
@@ -108,11 +110,13 @@ class TestAuthOTP(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 429)
         self.assertIn("Too many verification requests", ctx.exception.detail)
 
+    @patch("backend.auth_router.mark_verified")
+    @patch("backend.auth_router.delete_expired_otps")
     @patch("backend.auth_router.get_otp_record")
     @patch("backend.auth_router.get_supabase")
     @patch("backend.auth_router._get_supabase_user")
     @patch("backend.auth_router.send_welcome_email")
-    def test_verify_otp_success(self, mock_welcome, mock_get_user, mock_supabase, mock_get_rec):
+    def test_verify_otp_success(self, mock_welcome, mock_get_user, mock_supabase, mock_get_rec, mock_cleanup, mock_mark_verified):
         # Mock verification record
         future = datetime.now(timezone.utc) + timedelta(minutes=10)
         mock_get_rec.return_value = {

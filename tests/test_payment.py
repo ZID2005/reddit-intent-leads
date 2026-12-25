@@ -17,9 +17,17 @@ class TestPaymentRouter(unittest.TestCase):
         # Setup mock for Razorpay client and keys
         self.patcher_key_id = patch("backend.payment_router.RAZORPAY_KEY_ID", "rzp_test_key_id")
         self.patcher_key_secret = patch("backend.payment_router.RAZORPAY_KEY_SECRET", "rzp_test_secret")
+
+        # Mock Supabase so tests never hit live/production credentials
+        self.mock_db = MagicMock()
+        self.mock_db.table.side_effect = Exception("PGRST205: table subscriptions not found")
+        self.patcher_sub_db = patch("backend.subscription_service.get_supabase_client", return_value=self.mock_db)
+        self.patcher_pay_db = patch("backend.payment_router.get_supabase_client", return_value=self.mock_db)
         
         self.mock_key_id = self.patcher_key_id.start()
         self.mock_key_secret = self.patcher_key_secret.start()
+        self.patcher_sub_db.start()
+        self.patcher_pay_db.start()
         
         # Create a mock razorpay client
         self.mock_rz_client = MagicMock()
@@ -28,6 +36,8 @@ class TestPaymentRouter(unittest.TestCase):
     def tearDown(self):
         self.patcher_key_id.stop()
         self.patcher_key_secret.stop()
+        self.patcher_sub_db.stop()
+        self.patcher_pay_db.stop()
 
     def test_create_order_unauthorized(self):
         response = self.client.post("/api/payments/create-order", json={"plan": "pro"})

@@ -32,6 +32,11 @@ export function LeadCard({
 
     const nextStatus = isSaved ? 'new' : 'saved';
 
+    if (!supabase) {
+      if (onToggleSave) onToggleSave();
+      return;
+    }
+
     const { data } = await supabase
       .from('posts')
       .update({ status: nextStatus })

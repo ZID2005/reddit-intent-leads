@@ -21,6 +21,11 @@ export function useLeadDetail(): UseLeadDetailReturn {
   const [error, setError] = useState<string | null>(null);
 
   const fetchDetail = useCallback(async (postId: string) => {
+    if (!supabase) {
+      setError('Database connection is not configured.');
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
 

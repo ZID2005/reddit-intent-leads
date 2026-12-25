@@ -418,7 +418,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'login' }: AuthModalP
                         type="text"
                         maxLength={1}
                         value={data}
-                        ref={(el) => (otpRefs.current[index] = el)}
+                        ref={(el) => { otpRefs.current[index] = el; }}
                         onChange={(e) => handleOtpChange(e.target.value, index)}
                         onKeyDown={(e) => handleOtpKeyDown(e, index)}
                         onFocus={(e) => e.target.select()}

@@ -157,11 +157,11 @@ export function SchedulerStatusCard({ shouldReduceMotion = false }: { shouldRedu
   );
 
   const INTERVAL_PILLS = [
-    { hours: 1, label: '1m' },
-    { hours: 3, label: '5m' },
-    { hours: 6, label: '15m' },
-    { hours: 12, label: '30m' },
-    { hours: 24, label: '1h' },
+    { hours: 1, label: '1h' },
+    { hours: 3, label: '3h' },
+    { hours: 6, label: '6h' },
+    { hours: 12, label: '12h' },
+    { hours: 24, label: '24h' },
   ];
 
   return (

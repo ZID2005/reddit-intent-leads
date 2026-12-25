@@ -1,4 +1,5 @@
 import logging
+import os
 import uvicorn
 from fastapi import Request
 from backend.logging_config import setup_logging
@@ -126,7 +127,7 @@ async def get_version():
     return {
         "app": "SignalRadar",
         "version": "1.0.0",
-        "environment": "production"
+        "environment": os.getenv("APP_ENV", "development"),
     }
 
 

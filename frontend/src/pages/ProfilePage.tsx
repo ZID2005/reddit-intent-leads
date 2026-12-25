@@ -217,6 +217,11 @@ export function ProfilePage({ user, onLogout }: ProfilePageProps) {
     const startOfMonthIso = startOfMonth.toISOString();
 
     const fetchAllData = async () => {
+      if (!supabase) {
+        setLoadingStats(false);
+        setLoadingLeads(false);
+        return;
+      }
       setLoadingStats(true);
       setLoadingLeads(true);
 

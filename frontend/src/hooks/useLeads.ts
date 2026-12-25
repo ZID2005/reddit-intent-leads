@@ -223,6 +223,7 @@ export function useLeads() {
     );
 
     try {
+      if (!supabase) return;
       const { error: dbError } = await supabase
         .from('posts')
         .update({ notes })
@@ -253,6 +254,7 @@ export function useLeads() {
     });
 
     try {
+      if (!supabase) return;
       const { error: dbError } = await supabase
         .from('posts')
         .update({ status: statusVal })
