@@ -11,6 +11,7 @@ Key guarantees vs. legacy `app/scorer.py`:
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -33,7 +34,7 @@ from backend.intelligence.schema import (
 from backend.sources.schema import CanonicalObservation
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_MODEL_V2 = "meta-llama/llama-4-scout-17b-16e-instruct"
+DEFAULT_MODEL_V2 = os.getenv("GROQ_MODEL_V2", "qwen/qwen3.8-27b")
 PROMPT_VERSION = "v2.0.0"
 
 DEFAULT_TARGET_SEGMENT = "Independent founders and small product/design teams"
@@ -290,7 +291,7 @@ class GroqScorerV2:
         *,
         model_name: str = DEFAULT_MODEL_V2,
         prompt_version: str = PROMPT_VERSION,
-        max_tokens: int = 550,
+        max_tokens: int = 900,
         timeout: float = 25.0,
         post_fn: Any | None = None,
     ) -> None:
