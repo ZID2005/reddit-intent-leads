@@ -38,6 +38,7 @@ export function IntelligencePage({ user }: { user?: User | null }) {
     health,
     workspaces,
     projects,
+    topics,
     intelScheduler,
     loading,
     rebuilding,
@@ -49,10 +50,18 @@ export function IntelligencePage({ user }: { user?: User | null }) {
     purgeExpired,
     triggerIntelRefresh,
     updateIntelSchedule,
+    saveTopic,
+    toggleTopicEnabled,
+    deleteTopic,
+    scanTopicNow,
   } = useIntelligence();
   const va = useValidationAndAlerts(filters.workspaceId, filters.projectId, user?.id);
   const [newWsId, setNewWsId] = useState('');
   const [newWsName, setNewWsName] = useState('');
+  const [newTopicQuery, setNewTopicQuery] = useState('');
+  const [newTopicSite, setNewTopicSite] = useState('pm');
+  const [newTopicSegment, setNewTopicSegment] = useState('');
+  const [topicMsg, setTopicMsg] = useState<string | null>(null);
   const [purgeMsg, setPurgeMsg] = useState<string | null>(null);
   const [schedMsg, setSchedMsg] = useState<string | null>(null);
   const [tgMsg, setTgMsg] = useState<string | null>(null);
@@ -106,6 +115,12 @@ export function IntelligencePage({ user }: { user?: User | null }) {
                 ))}
               </select>
             </label>
+            <button
+              onClick={() => setActiveTab('settings')}
+              className="px-3 py-2 text-xs font-mono rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[#C6FF34] cursor-pointer"
+            >
+              + Topics
+            </button>
             <button
               onClick={refresh}
               disabled={loading}
@@ -755,6 +770,150 @@ export function IntelligencePage({ user }: { user?: User | null }) {
                   Create Workspace
                 </button>
               </form>
+            </div>
+
+            <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 space-y-4">
+              <div>
+                <h2 className="text-base font-semibold text-white">Tracked Topics &amp; Niches</h2>
+                <p className="text-xs text-white/50">
+                  Every user/workspace can track multiple niches, pause or switch focus day-to-day, and scan any topic immediately — no .env edits needed.
+                </p>
+              </div>
+              <form
+                onSubmit={async e => {
+                  e.preventDefault();
+                  if (!newTopicQuery.trim()) return;
+                  try {
+                    const created = await saveTopic({
+                      query: newTopicQuery.trim(),
+                      se_site: newTopicSite,
+                      target_segment: newTopicSegment.trim() || undefined,
+                    });
+                    setNewTopicQuery('');
+                    setNewTopicSegment('');
+                    setTopicMsg(`Tracking "${created.query}" under project '${created.project_id}'. Click Scan Now to fetch immediately!`);
+                  } catch (err: unknown) {
+                    setTopicMsg(err instanceof Error ? err.message : 'Failed to save topic.');
+                  }
+                }}
+                className="flex flex-wrap gap-2 text-xs"
+              >
+                <input
+                  value={newTopicQuery}
+                  onChange={e => setNewTopicQuery(e.target.value)}
+                  placeholder="Keyword / niche (e.g. invoice chasing)"
+                  className="bg-black/50 border border-white/10 rounded-lg px-3 py-1.5 min-w-[240px] flex-1 sm:flex-none sm:w-64 text-white placeholder:text-white/30"
+                />
+                <select
+                  aria-label="Stack Exchange site"
+                  value={newTopicSite}
+                  onChange={e => setNewTopicSite(e.target.value)}
+                  className="bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-white font-mono cursor-pointer"
+                >
+                  <option value="pm">pm (Project Mgmt)</option>
+                  <option value="freelancing">freelancing</option>
+                  <option value="softwarerecs">softwarerecs</option>
+                  <option value="softwareengineering">softwareengineering</option>
+                  <option value="startups">startups</option>
+                  <option value="workplace">workplace</option>
+                  <option value="webapps">webapps</option>
+                </select>
+                <input
+                  value={newTopicSegment}
+                  onChange={e => setNewTopicSegment(e.target.value)}
+                  placeholder="Target audience (optional)"
+                  className="bg-black/50 border border-white/10 rounded-lg px-3 py-1.5 min-w-[180px] flex-1 sm:flex-none sm:w-52 text-white placeholder:text-white/30"
+                />
+                <button
+                  type="submit"
+                  className="px-3.5 py-1.5 rounded-lg bg-[#C6FF34] text-black font-mono font-semibold cursor-pointer"
+                >
+                  Save &amp; Track
+                </button>
+              </form>
+              {topicMsg && <div className="text-xs font-mono text-[#C6FF34]">{topicMsg}</div>}
+              {topics.length === 0 ? (
+                <p className="text-xs text-white/40 font-mono">
+                  No custom topics saved yet — add any niche above to start tracking.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {topics.map(t => (
+                    <div
+                      key={t.id}
+                      className="bg-black/40 border border-white/10 rounded-lg px-3 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`font-semibold ${t.enabled ? 'text-white' : 'text-white/40 line-through'}`}>
+                            {t.query}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 font-mono text-[10px] text-white/60">
+                            {t.project_id} · {t.se_site}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] uppercase border ${
+                              t.enabled
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                : 'bg-white/5 text-white/40 border-white/10'
+                            }`}
+                          >
+                            {t.enabled ? 'active' : 'paused'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-mono text-white/40">
+                          {t.target_segment ? `Audience: ${t.target_segment} · ` : ''}
+                          Last scan: {t.last_status}
+                          {t.last_scanned_at ? ` (${new Date(t.last_scanned_at).toLocaleString()})` : ''}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap font-mono text-[11px]">
+                        <button
+                          onClick={() => {
+                            setFilters(prev => ({ ...prev, projectId: t.project_id }));
+                            setActiveTab('opportunities');
+                          }}
+                          className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 cursor-pointer"
+                        >
+                          Open
+                        </button>
+                        <button
+                          onClick={async () => {
+                            try {
+                              const res = await scanTopicNow(t.id);
+                              setTopicMsg(res.message || `Scan started for '${t.query}'.`);
+                            } catch (err: unknown) {
+                              setTopicMsg(err instanceof Error ? err.message : 'Scan failed.');
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded bg-[#C6FF34]/15 hover:bg-[#C6FF34]/25 border border-[#C6FF34]/30 text-[#C6FF34] cursor-pointer"
+                        >
+                          Scan Now
+                        </button>
+                        <button
+                          onClick={() => toggleTopicEnabled(t.id, !t.enabled)}
+                          className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-white/70 cursor-pointer"
+                        >
+                          {t.enabled ? 'Pause' : 'Resume'}
+                        </button>
+                        <button
+                          onClick={async () => {
+                            try {
+                              await deleteTopic(t.id);
+                              setTopicMsg(`Removed topic "${t.query}".`);
+                            } catch (err: unknown) {
+                              setTopicMsg(err instanceof Error ? err.message : 'Delete failed.');
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-300 cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {intelScheduler && (

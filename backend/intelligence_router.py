@@ -32,6 +32,12 @@ from backend.intelligence.clustering import (
     compute_cluster_rank_score,
 )
 from backend.intelligence.schema import EvidenceRef, SignalScoreRecord
+from backend.intelligence.topic_store import (
+    ProjectTopicRecord,
+    SupabaseTopicStore,
+    TopicStore,
+    slugify_project_id,
+)
 from backend.sources.schema import CanonicalObservation
 
 logger = logging.getLogger(__name__)
@@ -40,11 +46,18 @@ router = APIRouter(prefix="/api/intelligence", tags=["Intelligence v2"])
 
 # Injectable store/loader hooks so tests run 100% offline with InMemory stores.
 _cluster_store_override: ClusterStore | None = None
+_topic_store_override: TopicStore | None = None
 _bundle_loader_override: Any | None = None
 _health_loader_override: Any | None = None
 _workspace_store_override: Any | None = None
 _projects_loader_override: Any | None = None
 _purge_fn_override: Any | None = None
+
+
+def _get_topic_store() -> TopicStore:
+    if _topic_store_override is not None:
+        return _topic_store_override
+    return SupabaseTopicStore()
 
 
 def _get_cluster_store() -> ClusterStore:
@@ -496,7 +509,20 @@ def list_projects(
         )
         obs_counts = Counter(r["project_id"] for r in obs_rows if r.get("project_id"))
         cluster_counts = Counter(r["project_id"] for r in cluster_rows if r.get("project_id"))
-        all_pids = sorted(set(obs_counts.keys()) | set(cluster_counts.keys()))
+        topic_pids: set[str] = set()
+        try:
+            topic_rows = (
+                client.table("project_topics")
+                .select("project_id")
+                .eq("workspace_id", workspace_id)
+                .execute()
+                .data
+                or []
+            )
+            topic_pids = {r["project_id"] for r in topic_rows if r.get("project_id")}
+        except Exception:
+            pass
+        all_pids = sorted(set(obs_counts.keys()) | set(cluster_counts.keys()) | topic_pids)
         items = [
             {
                 "project_id": pid,
@@ -509,6 +535,142 @@ def list_projects(
     except Exception as exc:
         logger.error("Failed to list projects: %s", exc)
         raise HTTPException(status_code=500, detail="Could not list projects.")
+
+
+# ── Dynamic Per-User / Multi-Topic Tracking ────────────────────────────────
+
+class UpsertTopicRequest(BaseModel):
+    workspace_id: str = "synthetic-demo"
+    project_id: Optional[str] = None
+    query: str = Field(min_length=2, max_length=120)
+    se_site: str = Field(default="pm", min_length=2, max_length=40)
+    hn_tags: str = Field(default="story", min_length=2, max_length=40)
+    exact_phrase: bool = True
+    target_segment: Optional[str] = Field(default=None, max_length=200)
+    target_question: Optional[str] = Field(default=None, max_length=320)
+    fetch_limit: int = Field(default=5, ge=1, le=20)
+    score_limit: int = Field(default=6, ge=0, le=20)
+    enabled: bool = True
+
+
+class UpdateTopicRequest(BaseModel):
+    query: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    se_site: Optional[str] = Field(default=None, min_length=2, max_length=40)
+    hn_tags: Optional[str] = Field(default=None, min_length=2, max_length=40)
+    exact_phrase: Optional[bool] = None
+    target_segment: Optional[str] = Field(default=None, max_length=200)
+    target_question: Optional[str] = Field(default=None, max_length=320)
+    fetch_limit: Optional[int] = Field(default=None, ge=1, le=20)
+    score_limit: Optional[int] = Field(default=None, ge=0, le=20)
+    enabled: Optional[bool] = None
+
+
+@router.get("/topics")
+def list_topics(
+    workspace_id: str = Query("synthetic-demo"),
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, workspace_id)
+    try:
+        items = _get_topic_store().list_topics(workspace_id=workspace_id)
+        return {
+            "workspace_id": workspace_id,
+            "count": len(items),
+            "items": [t.model_dump(mode="json") for t in items],
+        }
+    except Exception as exc:
+        logger.error("Failed to list tracked topics: %s", exc)
+        raise HTTPException(status_code=500, detail="Could not list tracked topics.")
+
+
+@router.post("/topics")
+def create_or_update_topic(
+    body: UpsertTopicRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, body.workspace_id)
+    project_id = slugify_project_id(body.project_id or body.query)
+    record = ProjectTopicRecord(
+        workspace_id=body.workspace_id,
+        project_id=project_id,
+        query=body.query,
+        se_site=body.se_site.lower(),
+        hn_tags=body.hn_tags,
+        exact_phrase=body.exact_phrase,
+        target_segment=body.target_segment,
+        target_question=body.target_question,
+        fetch_limit=body.fetch_limit,
+        score_limit=body.score_limit,
+        enabled=body.enabled,
+    )
+    try:
+        saved = _get_topic_store().upsert_topic(record)
+        return saved.model_dump(mode="json")
+    except Exception as exc:
+        logger.error("Failed to save tracked topic: %s", exc)
+        raise HTTPException(status_code=500, detail="Could not save tracked topic.")
+
+
+@router.patch("/topics/{topic_id}")
+def update_topic(
+    topic_id: str,
+    body: UpdateTopicRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    store = _get_topic_store()
+    existing = store.get_topic(topic_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Topic not found.")
+    enforce_workspace_access(auth_user, existing.workspace_id)
+    updates = body.model_dump(exclude_unset=True, exclude_none=True)
+    if "se_site" in updates:
+        updates["se_site"] = updates["se_site"].lower()
+    if not updates:
+        return existing.model_dump(mode="json")
+    updated = store.update_topic(topic_id, updates)
+    return updated.model_dump(mode="json") if updated else existing.model_dump(mode="json")
+
+
+@router.delete("/topics/{topic_id}")
+def delete_topic(
+    topic_id: str,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    store = _get_topic_store()
+    existing = store.get_topic(topic_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Topic not found.")
+    enforce_workspace_access(auth_user, existing.workspace_id)
+    deleted = store.delete_topic(topic_id)
+    return {"deleted": deleted, "topic_id": topic_id}
+
+
+@router.post("/topics/{topic_id}/scan")
+def scan_single_topic(
+    topic_id: str,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    import threading
+    from backend.intelligence_scheduler import run_single_topic_refresh
+
+    store = _get_topic_store()
+    existing = store.get_topic(topic_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Topic not found.")
+    enforce_workspace_access(auth_user, existing.workspace_id)
+
+    thread = threading.Thread(
+        target=run_single_topic_refresh,
+        kwargs={"topic": existing, "topic_store": store},
+        daemon=True,
+        name=f"topic-scan-{existing.project_id[:20]}",
+    )
+    thread.start()
+    return {
+        "message": f"Scan started for '{existing.query}' ({existing.project_id}).",
+        "topic_id": topic_id,
+        "project_id": existing.project_id,
+    }
 
 
 @router.get("/health")

@@ -1,8 +1,8 @@
-"""Automated zero-cost multi-source refresh job for SignalRadar 2.0.
+"""Automated zero-cost multi-source, multi-topic refresh job for SignalRadar 2.0.
 
-Fetches new observations from permitted public APIs (Hacker News + Stack Exchange)
-using saved incremental cursors, scores queued observations gently with Phase 2
-versioned scoring, and rebuilds project problem clusters while preserving saved flags.
+Loops through all enabled per-workspace/per-user `project_topics` stored in Supabase
+(falling back cleanly to `.env` defaults if no topics exist yet). Each topic keeps
+its own incremental cursor, target segment/question, and isolated problem clusters.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from backend.intelligence.scorer_v2 import (
     PROMPT_VERSION,
     GroqScorerV2,
 )
+from backend.intelligence.topic_store import ProjectTopicRecord, SupabaseTopicStore, TopicStore
 from backend.sources.hn_adapter import HackerNewsAdapter, SourceFetchError
 from backend.sources.observation_store import ObservationStore, SupabaseObservationStore
 from backend.sources.schema import (
@@ -67,6 +68,7 @@ class IntelligenceSchedulerState:
         self.last_run_at: str | None = None
         self.next_run_at: str | None = None
         self.last_status: str | None = None  # ok | partial | error
+        self.last_topics_scanned: int = 0
         self.last_hn_inserted: int = 0
         self.last_se_inserted: int = 0
         self.last_scored: int = 0
@@ -92,6 +94,7 @@ class IntelligenceSchedulerState:
                 "last_run_at": self.last_run_at,
                 "next_run_at": self.next_run_at,
                 "last_status": self.last_status,
+                "last_topics_scanned": self.last_topics_scanned,
                 "last_hn_inserted": self.last_hn_inserted,
                 "last_se_inserted": self.last_se_inserted,
                 "last_scored": self.last_scored,
@@ -185,6 +188,211 @@ def _ingest_adapter(
     return int(report.inserted), None
 
 
+def _run_one_target(
+    *,
+    workspace_id: str,
+    project_id: str,
+    query: str,
+    se_site: str,
+    hn_tags: str = "story",
+    exact_phrase: bool = True,
+    target_segment: str | None = None,
+    target_question: str | None = None,
+    fetch_limit: int = INTELLIGENCE_FETCH_LIMIT,
+    score_limit: int = INTELLIGENCE_SCORE_LIMIT,
+    max_tokens: int = INTELLIGENCE_SCORE_MAX_TOKENS,
+    sleep_seconds: float = INTELLIGENCE_SCORE_SLEEP_SECONDS,
+    o_store: ObservationStore,
+    s_store: ScoreStore,
+    c_store: ClusterStore,
+    hn_adapter: Any | None = None,
+    se_adapter: Any | None = None,
+    scorer_fn: Callable[[Any, str], Any] | None = None,
+    bundle_loader: Callable[[str, str], Any] | None = None,
+) -> dict[str, Any]:
+    errors: list[str] = []
+    segment = target_segment or DEFAULT_TARGET_SEGMENT
+    question = target_question or (
+        f"What recurring workflow bottlenecks, tool gaps, or active buying needs exist around {query}?"
+    )
+
+    hn = hn_adapter or HackerNewsAdapter(
+        query,
+        tags=hn_tags,
+        hits_per_page=fetch_limit,
+        exact_phrase=exact_phrase,
+        topic=project_id,
+    )
+    hn_inserted, hn_err = _ingest_adapter(
+        hn, SourceType.HACKER_NEWS, o_store, workspace_id=workspace_id, project_id=project_id, limit=fetch_limit
+    )
+    if hn_err:
+        errors.append(hn_err)
+
+    se = se_adapter or StackExchangeAdapter(
+        query,
+        site=se_site,
+        page_size=fetch_limit,
+        topic=project_id,
+    )
+    se_inserted, se_err = _ingest_adapter(
+        se, SourceType.STACK_EXCHANGE, o_store, workspace_id=workspace_id, project_id=project_id, limit=fetch_limit
+    )
+    if se_err:
+        errors.append(se_err)
+
+    scored = 0
+    failed_retryable = 0
+    if score_limit > 0:
+        if scorer_fn is None:
+            api_key = os.getenv("LLM_API_KEY", "").strip() or GROQ_API_KEY
+            scorer = GroqScorerV2(api_key, model_name=DEFAULT_MODEL_V2, prompt_version=PROMPT_VERSION)
+
+            def _default_scorer(obs: Any, run_id: str) -> Any:
+                return scorer.score_observation(
+                    obs,
+                    analysis_run_id=run_id,
+                    target_segment=segment,
+                    target_question=question,
+                )
+
+            active_scorer = _default_scorer
+        else:
+            active_scorer = scorer_fn
+
+        run = run_classification_batch(
+            o_store,
+            s_store,
+            active_scorer,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            model_name=DEFAULT_MODEL_V2,
+            prompt_version=PROMPT_VERSION,
+            target_segment=segment,
+            target_question=question,
+            limit=score_limit,
+            max_total_tokens=max_tokens,
+            sleep_seconds=sleep_seconds,
+        )
+        scored = int(run.scored_count)
+        failed_retryable = int(run.failed_retryable_count)
+        if run.error_summary:
+            errors.append(f"scoring: {run.error_summary}")
+
+    clusters_rebuilt = 0
+    try:
+        if bundle_loader is not None:
+            observations, scores_by_obs, refs_by_score = bundle_loader(workspace_id, project_id)
+            from backend.intelligence_router import _to_scored_bundles
+
+            bundles = _to_scored_bundles(observations, scores_by_obs, refs_by_score)
+        else:
+            from backend.intelligence_router import _load_all, _to_scored_bundles
+
+            observations, scores_by_obs, refs_by_score = _load_all(workspace_id, project_id)
+            bundles = _to_scored_bundles(observations, scores_by_obs, refs_by_score)
+
+        if bundles:
+            existing = {
+                c.cluster_key: c
+                for c in c_store.list_clusters(workspace_id=workspace_id, project_id=project_id)
+            }
+            built = build_clusters(
+                bundles,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                existing_clusters=existing,
+            )
+            saved = [c_store.upsert_cluster_with_members(c, m) for c, m in built]
+            clusters_rebuilt = len(saved)
+    except Exception as exc:
+        logger.error("Intelligence cluster rebuild failed for %s/%s: %s", workspace_id, project_id, exc)
+        errors.append(f"clustering: {type(exc).__name__}")
+
+    return {
+        "workspace_id": workspace_id,
+        "project_id": project_id,
+        "query": query,
+        "status": "ok" if not errors else "partial",
+        "hn_inserted": hn_inserted,
+        "se_inserted": se_inserted,
+        "scored": scored,
+        "failed_retryable": failed_retryable,
+        "clusters_rebuilt": clusters_rebuilt,
+        "errors": errors,
+    }
+
+
+def run_single_topic_refresh(
+    topic: ProjectTopicRecord,
+    *,
+    topic_store: TopicStore | None = None,
+    obs_store: ObservationStore | None = None,
+    score_store: ScoreStore | None = None,
+    cluster_store: ClusterStore | None = None,
+    hn_adapter: Any | None = None,
+    se_adapter: Any | None = None,
+    scorer_fn: Callable[[Any, str], Any] | None = None,
+    bundle_loader: Callable[[str, str], Any] | None = None,
+    sleep_seconds: float = INTELLIGENCE_SCORE_SLEEP_SECONDS,
+    max_tokens: int = INTELLIGENCE_SCORE_MAX_TOKENS,
+) -> dict[str, Any]:
+    """Run an immediate scan strictly for one user-configured topic."""
+    if not _RUN_LOCK.acquire(blocking=False):
+        return {"skipped": True, "topic_id": topic.id}
+    INTELLIGENCE_STATE.set(status="running", last_error=None)
+    t_store = topic_store or SupabaseTopicStore()
+    try:
+        res = _run_one_target(
+            workspace_id=topic.workspace_id,
+            project_id=topic.project_id,
+            query=topic.query,
+            se_site=topic.se_site,
+            hn_tags=topic.hn_tags,
+            exact_phrase=topic.exact_phrase,
+            target_segment=topic.target_segment,
+            target_question=topic.target_question,
+            fetch_limit=topic.fetch_limit,
+            score_limit=topic.score_limit,
+            max_tokens=max_tokens,
+            sleep_seconds=sleep_seconds,
+            o_store=obs_store or SupabaseObservationStore(),
+            s_store=score_store or SupabaseScoreStore(),
+            c_store=cluster_store or SupabaseClusterStore(),
+            hn_adapter=hn_adapter,
+            se_adapter=se_adapter,
+            scorer_fn=scorer_fn,
+            bundle_loader=bundle_loader,
+        )
+        err_msg = "; ".join(res["errors"][:3]) if res["errors"] else None
+        try:
+            t_store.update_topic(
+                topic.id,
+                {
+                    "last_scanned_at": utc_now(),
+                    "last_status": res["status"],
+                    "last_error": err_msg,
+                },
+            )
+        except Exception as exc:
+            logger.warning("Could not persist topic scan status: %s", exc)
+        INTELLIGENCE_STATE.set(
+            status="idle",
+            last_run_at=_now_iso(),
+            last_status=res["status"],
+            last_topics_scanned=1,
+            last_hn_inserted=res["hn_inserted"],
+            last_se_inserted=res["se_inserted"],
+            last_scored=res["scored"],
+            last_failed_retryable=res["failed_retryable"],
+            last_clusters_rebuilt=res["clusters_rebuilt"],
+            last_error=err_msg,
+        )
+        return res
+    finally:
+        _RUN_LOCK.release()
+
+
 def run_intelligence_refresh(
     *,
     workspace_id: str | None = None,
@@ -198,156 +406,178 @@ def run_intelligence_refresh(
     obs_store: ObservationStore | None = None,
     score_store: ScoreStore | None = None,
     cluster_store: ClusterStore | None = None,
+    topic_store: TopicStore | None = None,
     hn_adapter: Any | None = None,
     se_adapter: Any | None = None,
     scorer_fn: Callable[[Any, str], Any] | None = None,
     bundle_loader: Callable[[str, str], Any] | None = None,
 ) -> dict[str, Any]:
-    """Run one safe, cursor-aware HN + Stack Exchange -> score -> cluster cycle."""
+    """Run cursor-aware HN + SE -> score -> cluster across all enabled topics.
+
+    If explicit `query` or adapters are supplied, runs that single target directly
+    (keeps backwards compatibility with manual overrides and unit tests).
+    """
     if not _RUN_LOCK.acquire(blocking=False):
         logger.warning("Intelligence refresh already running — skipping trigger.")
         return {"skipped": True}
 
-    ws = workspace_id or INTELLIGENCE_STATE.workspace_id
-    proj = project_id or INTELLIGENCE_STATE.project_id
-    q = query or INTELLIGENCE_STATE.query
-    site = se_site or INTELLIGENCE_STATE.se_site
     next_iso = (datetime.now(timezone.utc) + timedelta(hours=INTELLIGENCE_STATE.interval_hours)).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
-
     INTELLIGENCE_STATE.set(status="running", last_error=None)
-    errors: list[str] = []
-    hn_inserted = 0
-    se_inserted = 0
-    scored = 0
-    failed_retryable = 0
-    clusters_rebuilt = 0
 
     try:
         o_store = obs_store or SupabaseObservationStore()
         s_store = score_store or SupabaseScoreStore()
         c_store = cluster_store or SupabaseClusterStore()
 
-        # 1. Fetch Hacker News (exact-phrase stories, free public Algolia API)
-        hn = hn_adapter or HackerNewsAdapter(
-            q,
-            tags="story",
-            hits_per_page=fetch_limit,
-            exact_phrase=True,
-            topic=proj,
-        )
-        hn_inserted, hn_err = _ingest_adapter(
-            hn, SourceType.HACKER_NEWS, o_store, workspace_id=ws, project_id=proj, limit=fetch_limit
-        )
-        if hn_err:
-            errors.append(hn_err)
-
-        # 2. Fetch Stack Exchange (free public v2.3 API)
-        se = se_adapter or StackExchangeAdapter(
-            q,
-            site=site,
-            page_size=fetch_limit,
-            topic=proj,
-        )
-        se_inserted, se_err = _ingest_adapter(
-            se, SourceType.STACK_EXCHANGE, o_store, workspace_id=ws, project_id=proj, limit=fetch_limit
-        )
-        if se_err:
-            errors.append(se_err)
-
-        # 3. Gentle Phase 2 scoring (respects Retry-After and token budget)
-        if score_limit > 0:
-            if scorer_fn is None:
-                api_key = os.getenv("LLM_API_KEY", "").strip() or GROQ_API_KEY
-                scorer = GroqScorerV2(api_key, model_name=DEFAULT_MODEL_V2, prompt_version=PROMPT_VERSION)
-
-                def _default_scorer(obs: Any, run_id: str) -> Any:
-                    return scorer.score_observation(
-                        obs,
-                        analysis_run_id=run_id,
-                        target_segment=DEFAULT_TARGET_SEGMENT,
-                        target_question=DEFAULT_TARGET_QUESTION,
-                    )
-
-                active_scorer = _default_scorer
-            else:
-                active_scorer = scorer_fn
-
-            run = run_classification_batch(
-                o_store,
-                s_store,
-                active_scorer,
-                workspace_id=ws,
-                project_id=proj,
-                model_name=DEFAULT_MODEL_V2,
-                prompt_version=PROMPT_VERSION,
-                target_segment=DEFAULT_TARGET_SEGMENT,
-                target_question=DEFAULT_TARGET_QUESTION,
-                limit=score_limit,
-                max_total_tokens=max_tokens,
+        # Single explicit override mode
+        if query or hn_adapter is not None or se_adapter is not None:
+            res = _run_one_target(
+                workspace_id=workspace_id or INTELLIGENCE_STATE.workspace_id,
+                project_id=project_id or INTELLIGENCE_STATE.project_id,
+                query=query or INTELLIGENCE_STATE.query,
+                se_site=se_site or INTELLIGENCE_STATE.se_site,
+                fetch_limit=fetch_limit,
+                score_limit=score_limit,
+                max_tokens=max_tokens,
                 sleep_seconds=sleep_seconds,
+                o_store=o_store,
+                s_store=s_store,
+                c_store=c_store,
+                hn_adapter=hn_adapter,
+                se_adapter=se_adapter,
+                scorer_fn=scorer_fn,
+                bundle_loader=bundle_loader,
             )
-            scored = int(run.scored_count)
-            failed_retryable = int(run.failed_retryable_count)
-            if run.error_summary:
-                errors.append(f"scoring: {run.error_summary}")
+            err_msg = "; ".join(res["errors"][:4]) if res["errors"] else None
+            INTELLIGENCE_STATE.set(
+                status="idle",
+                last_run_at=_now_iso(),
+                next_run_at=next_iso,
+                last_status=res["status"],
+                last_topics_scanned=1,
+                last_hn_inserted=res["hn_inserted"],
+                last_se_inserted=res["se_inserted"],
+                last_scored=res["scored"],
+                last_failed_retryable=res["failed_retryable"],
+                last_clusters_rebuilt=res["clusters_rebuilt"],
+                last_error=err_msg,
+            )
+            return res
 
-        # 4. Rebuild clusters (preserves is_saved on existing cluster keys)
-        try:
-            if bundle_loader is not None:
-                observations, scores_by_obs, refs_by_score = bundle_loader(ws, proj)
-                from backend.intelligence_router import _to_scored_bundles
+        # Multi-tenant dynamic topics mode
+        t_store: TopicStore | None = topic_store
+        if t_store is None:
+            try:
+                t_store = SupabaseTopicStore()
+            except Exception:
+                t_store = None
 
-                bundles = _to_scored_bundles(observations, scores_by_obs, refs_by_score)
-            else:
-                from backend.intelligence_router import _load_all, _to_scored_bundles
+        topics: list[ProjectTopicRecord] = []
+        if t_store is not None:
+            try:
+                topics = t_store.list_topics(workspace_id=workspace_id, enabled_only=True)
+            except Exception as exc:
+                logger.warning("Could not load project_topics (falling back to .env default): %s", exc)
 
-                observations, scores_by_obs, refs_by_score = _load_all(ws, proj)
-                bundles = _to_scored_bundles(observations, scores_by_obs, refs_by_score)
+        if not topics:
+            res = _run_one_target(
+                workspace_id=workspace_id or INTELLIGENCE_STATE.workspace_id,
+                project_id=project_id or INTELLIGENCE_STATE.project_id,
+                query=INTELLIGENCE_STATE.query,
+                se_site=INTELLIGENCE_STATE.se_site,
+                fetch_limit=fetch_limit,
+                score_limit=score_limit,
+                max_tokens=max_tokens,
+                sleep_seconds=sleep_seconds,
+                o_store=o_store,
+                s_store=s_store,
+                c_store=c_store,
+                scorer_fn=scorer_fn,
+                bundle_loader=bundle_loader,
+            )
+            err_msg = "; ".join(res["errors"][:4]) if res["errors"] else None
+            INTELLIGENCE_STATE.set(
+                status="idle",
+                last_run_at=_now_iso(),
+                next_run_at=next_iso,
+                last_status=res["status"],
+                last_topics_scanned=1,
+                last_hn_inserted=res["hn_inserted"],
+                last_se_inserted=res["se_inserted"],
+                last_scored=res["scored"],
+                last_failed_retryable=res["failed_retryable"],
+                last_clusters_rebuilt=res["clusters_rebuilt"],
+                last_error=err_msg,
+            )
+            return res
 
-            if bundles:
-                existing = {
-                    c.cluster_key: c
-                    for c in c_store.list_clusters(workspace_id=ws, project_id=proj)
-                }
-                built = build_clusters(
-                    bundles,
-                    workspace_id=ws,
-                    project_id=proj,
-                    existing_clusters=existing,
-                )
-                saved = [c_store.upsert_cluster_with_members(c, m) for c, m in built]
-                clusters_rebuilt = len(saved)
-        except Exception as exc:
-            logger.error("Intelligence cluster rebuild failed: %s", exc)
-            errors.append(f"clustering: {type(exc).__name__}")
+        totals = {
+            "topics_scanned": 0,
+            "hn_inserted": 0,
+            "se_inserted": 0,
+            "scored": 0,
+            "failed_retryable": 0,
+            "clusters_rebuilt": 0,
+            "errors": [],
+        }
+        for topic in topics:
+            res = _run_one_target(
+                workspace_id=topic.workspace_id,
+                project_id=topic.project_id,
+                query=topic.query,
+                se_site=topic.se_site,
+                hn_tags=topic.hn_tags,
+                exact_phrase=topic.exact_phrase,
+                target_segment=topic.target_segment,
+                target_question=topic.target_question,
+                fetch_limit=topic.fetch_limit,
+                score_limit=topic.score_limit,
+                max_tokens=max_tokens,
+                sleep_seconds=sleep_seconds,
+                o_store=o_store,
+                s_store=s_store,
+                c_store=c_store,
+                scorer_fn=scorer_fn,
+                bundle_loader=bundle_loader,
+            )
+            totals["topics_scanned"] += 1
+            totals["hn_inserted"] += res["hn_inserted"]
+            totals["se_inserted"] += res["se_inserted"]
+            totals["scored"] += res["scored"]
+            totals["failed_retryable"] += res["failed_retryable"]
+            totals["clusters_rebuilt"] += res["clusters_rebuilt"]
+            totals["errors"].extend(res["errors"])
+            if t_store is not None:
+                try:
+                    t_store.update_topic(
+                        topic.id,
+                        {
+                            "last_scanned_at": utc_now(),
+                            "last_status": res["status"],
+                            "last_error": "; ".join(res["errors"][:3]) if res["errors"] else None,
+                        },
+                    )
+                except Exception as exc:
+                    logger.warning("Could not persist status for topic %s: %s", topic.id, exc)
 
-        final_status = "ok" if not errors else "partial"
-        err_msg = "; ".join(errors[:4]) if errors else None
+        final_status = "ok" if not totals["errors"] else "partial"
+        err_msg = "; ".join(totals["errors"][:4]) if totals["errors"] else None
         INTELLIGENCE_STATE.set(
             status="idle",
             last_run_at=_now_iso(),
             next_run_at=next_iso,
             last_status=final_status,
-            last_hn_inserted=hn_inserted,
-            last_se_inserted=se_inserted,
-            last_scored=scored,
-            last_failed_retryable=failed_retryable,
-            last_clusters_rebuilt=clusters_rebuilt,
+            last_topics_scanned=totals["topics_scanned"],
+            last_hn_inserted=totals["hn_inserted"],
+            last_se_inserted=totals["se_inserted"],
+            last_scored=totals["scored"],
+            last_failed_retryable=totals["failed_retryable"],
+            last_clusters_rebuilt=totals["clusters_rebuilt"],
             last_error=err_msg,
         )
-        return {
-            "status": final_status,
-            "workspace_id": ws,
-            "project_id": proj,
-            "hn_inserted": hn_inserted,
-            "se_inserted": se_inserted,
-            "scored": scored,
-            "failed_retryable": failed_retryable,
-            "clusters_rebuilt": clusters_rebuilt,
-            "errors": errors,
-        }
+        return {"status": final_status, **totals}
     except Exception as exc:
         logger.exception("Intelligence refresh job crashed: %s", exc)
         INTELLIGENCE_STATE.set(

@@ -58,6 +58,23 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
   } | null>(null);
   const [workspaces, setWorkspaces] = useState<{ id: string; name: string; role?: string }[]>([]);
   const [projects, setProjects] = useState<{ project_id: string; observations: number; clusters: number }[]>([]);
+  const [topics, setTopics] = useState<{
+    id: string;
+    workspace_id: string;
+    project_id: string;
+    query: string;
+    se_site: string;
+    hn_tags: string;
+    exact_phrase: boolean;
+    target_segment: string | null;
+    target_question: string | null;
+    fetch_limit: number;
+    score_limit: number;
+    enabled: boolean;
+    last_scanned_at: string | null;
+    last_status: string;
+    last_error: string | null;
+  }[]>([]);
   const [intelScheduler, setIntelScheduler] = useState<{
     enabled: boolean;
     status: string;
@@ -104,7 +121,7 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
         project_id: filters.projectId,
       });
 
-      const [sigRes, oppRes, altRes, healthRes, wsRes, projRes, schedRes] = await Promise.all([
+      const [sigRes, oppRes, altRes, healthRes, wsRes, projRes, schedRes, topicRes] = await Promise.all([
         authFetch(`${API_BASE}/api/intelligence/signals?${sigParams.toString()}`),
         authFetch(`${API_BASE}/api/intelligence/opportunities?${oppParams.toString()}`),
         authFetch(`${API_BASE}/api/intelligence/alternatives?${altParams.toString()}`),
@@ -112,6 +129,7 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
         authFetch(`${API_BASE}/api/intelligence/workspaces`),
         authFetch(`${API_BASE}/api/intelligence/projects?workspace_id=${encodeURIComponent(filters.workspaceId)}`),
         authFetch(`${API_BASE}/api/scheduler/intelligence/status`),
+        authFetch(`${API_BASE}/api/intelligence/topics?workspace_id=${encodeURIComponent(filters.workspaceId)}`),
       ]);
 
       if (wsRes.ok) {
@@ -126,6 +144,12 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
       }
       if (schedRes.ok) {
         setIntelScheduler(await schedRes.json());
+      }
+      if (topicRes.ok) {
+        const tData = await topicRes.json();
+        setTopics(tData.items || []);
+      } else {
+        setTopics([]);
       }
 
       if (!sigRes.ok || !oppRes.ok || !altRes.ok) {
@@ -247,6 +271,71 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
     setIntelScheduler(await res.json());
   }, []);
 
+  const saveTopic = useCallback(async (input: {
+    query: string;
+    se_site: string;
+    project_id?: string;
+    target_segment?: string;
+  }) => {
+    setError(null);
+    const res = await authFetch(`${API_BASE}/api/intelligence/topics`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_id: filters.workspaceId,
+        query: input.query,
+        se_site: input.se_site,
+        project_id: input.project_id || undefined,
+        target_segment: input.target_segment || undefined,
+      }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || 'Could not save topic.');
+    }
+    const created = await res.json();
+    await fetchAll();
+    return created;
+  }, [filters.workspaceId, fetchAll]);
+
+  const toggleTopicEnabled = useCallback(async (topicId: string, enabled: boolean) => {
+    setError(null);
+    const res = await authFetch(`${API_BASE}/api/intelligence/topics/${topicId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || 'Could not update topic.');
+    }
+    await fetchAll();
+  }, [fetchAll]);
+
+  const deleteTopic = useCallback(async (topicId: string) => {
+    setError(null);
+    const res = await authFetch(`${API_BASE}/api/intelligence/topics/${topicId}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || 'Could not delete topic.');
+    }
+    await fetchAll();
+  }, [fetchAll]);
+
+  const scanTopicNow = useCallback(async (topicId: string) => {
+    setError(null);
+    const res = await authFetch(`${API_BASE}/api/intelligence/topics/${topicId}/scan`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || 'Could not start topic scan.');
+    }
+    return await res.json();
+  }, []);
+
   return {
     filters,
     setFilters,
@@ -256,6 +345,7 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
     health,
     workspaces,
     projects,
+    topics,
     intelScheduler,
     loading,
     rebuilding,
@@ -267,5 +357,9 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
     purgeExpired,
     triggerIntelRefresh,
     updateIntelSchedule,
+    saveTopic,
+    toggleTopicEnabled,
+    deleteTopic,
+    scanTopicNow,
   };
 }
