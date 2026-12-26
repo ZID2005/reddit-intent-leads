@@ -88,7 +88,9 @@ const getNotificationPrefs = (): NotificationPrefs => {
       const parsed = JSON.parse(cached);
       return { ...DEFAULT_PREFS, ...parsed };
     }
-  } catch {}
+  } catch {
+    /* ignore localStorage parse errors */
+  }
   return DEFAULT_PREFS;
 };
 
@@ -103,14 +105,18 @@ const getCachedNotifications = (): AppNotification[] => {
       const parsed = JSON.parse(cached);
       if (Array.isArray(parsed)) return parsed;
     }
-  } catch {}
+  } catch {
+    /* ignore localStorage parse errors */
+  }
   return [];
 };
 
 const setCachedNotifications = (notifications: AppNotification[]) => {
   try {
     localStorage.setItem('signalradar_notifications', JSON.stringify(notifications));
-  } catch {}
+  } catch {
+    /* ignore localStorage quota errors */
+  }
 };
 
 // Lazy load heavy components to optimize initial bundle size
@@ -343,6 +349,9 @@ export function DashboardPage({ currentView, onBackToMarketing, user, onLogout }
   // Observer to trigger notifications on new qualified leads
   const prevLeadsRef = useRef<Lead[]>([]);
   const isInitialLoadRef = useRef(true);
+  const handleSelectLeadRef = useRef<(lead: Lead) => void>(() => {});
+  const [drawerLead, setDrawerLead] = useState<Lead | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
     if (loading) return;
@@ -395,7 +404,7 @@ export function DashboardPage({ currentView, onBackToMarketing, user, onLogout }
 
                 browserNotif.onclick = () => {
                   window.focus();
-                  handleSelectLeadFromNotification(lead);
+                  handleSelectLeadRef.current(lead);
                   browserNotif.close();
                 };
               } catch (err) {
@@ -435,7 +444,8 @@ export function DashboardPage({ currentView, onBackToMarketing, user, onLogout }
       return updated;
     });
 
-    openDrawer(lead);
+    setDrawerLead(lead);
+    setDrawerOpen(true);
 
     setTimeout(() => {
       const el = document.getElementById(`lead-row-${lead.post_id}`);
@@ -448,6 +458,10 @@ export function DashboardPage({ currentView, onBackToMarketing, user, onLogout }
       }
     }, 150);
   };
+
+  useEffect(() => {
+    handleSelectLeadRef.current = handleSelectLeadFromNotification;
+  });
 
   const handleMarkAllRead = () => {
     setNotifications(prev => {
@@ -517,9 +531,6 @@ export function DashboardPage({ currentView, onBackToMarketing, user, onLogout }
   const itemsPerPage = 10;
 
   // ── Drawer State ──────────────────────────────────────────────────────────
-  const [drawerLead, setDrawerLead] = useState<Lead | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-
   const liveDrawerLead = useMemo(() => {
     if (!drawerLead) return null;
     return allLeads.find(l => l.post_id === drawerLead.post_id) || drawerLead;

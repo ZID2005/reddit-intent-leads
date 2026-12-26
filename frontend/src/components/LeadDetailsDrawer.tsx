@@ -482,7 +482,7 @@ export function LeadDetailsDrawer({
       
       if (current && current !== prev) {
         let type: TimelineEvent['type'] = 'reddit_reply';
-        let text = '';
+        let text: string;
         if (chan === 'reddit') {
           type = 'reddit_reply';
           text = 'Reddit reply generated';
@@ -911,7 +911,9 @@ export function LeadDetailsDrawer({
                                   await navigator.clipboard.writeText(messages[activeChannel]);
                                   setCopiedChannel(activeChannel);
                                   setTimeout(() => setCopiedChannel(null), 2000);
-                                } catch (err) {}
+                                } catch {
+                                  /* ignore clipboard errors */
+                                }
                               }}
                               className={cn(
                                 "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[10px] font-mono uppercase tracking-wider transition-colors cursor-pointer outline-none",

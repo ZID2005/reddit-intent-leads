@@ -29,9 +29,9 @@ export function PipelineBoard({
 }: PipelineBoardProps) {
   const navigate = useNavigate();
 
-  const isInitialRef = React.useRef(true);
+  const [isInitial, setIsInitial] = React.useState(true);
   React.useEffect(() => {
-    isInitialRef.current = false;
+    setIsInitial(false);
   }, []);
 
   const [visibleCounts, setVisibleCounts] = React.useState<Record<'new' | 'saved' | 'contacted', number>>({
@@ -162,7 +162,7 @@ export function PipelineBoard({
           hasMore={hasMore.new}
           onLoadMore={() => handleLoadMore('new')}
           isReadOnly={isReadOnly}
-          isInitial={isInitialRef.current}
+          isInitial={isInitial}
         />
 
         {/* Column 2: Shortlisted (Saved) */}
@@ -177,7 +177,7 @@ export function PipelineBoard({
           hasMore={hasMore.saved}
           onLoadMore={() => handleLoadMore('saved')}
           isReadOnly={isReadOnly}
-          isInitial={isInitialRef.current}
+          isInitial={isInitial}
         />
 
         {/* Column 3: Contacted */}
@@ -192,7 +192,7 @@ export function PipelineBoard({
           hasMore={hasMore.contacted}
           onLoadMore={() => handleLoadMore('contacted')}
           isReadOnly={isReadOnly}
-          isInitial={isInitialRef.current}
+          isInitial={isInitial}
         />
       </motion.div>
     </div>

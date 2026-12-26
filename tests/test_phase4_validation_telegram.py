@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
@@ -206,6 +207,8 @@ class TestPhase4ValidationAndTelegram(unittest.TestCase):
 
         orig_v, orig_n, orig_t = vr._validation_store_override, vr._notification_store_override, vr._telegram_client_override
         orig_ver, orig_mem = auth_deps._token_verifier_override, auth_deps._membership_checker_override
+        orig_tg_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET")
+        os.environ["TELEGRAM_WEBHOOK_SECRET"] = "test-webhook-secret"
         vr._validation_store_override = self.vstore
         vr._notification_store_override = self.nstore
         vr._telegram_client_override = TelegramDeliveryClient(bot_token="")
@@ -233,9 +236,12 @@ class TestPhase4ValidationAndTelegram(unittest.TestCase):
             # Link Telegram with one-time code, disable quiet hours, enqueue twice -> send once
             lc = client.post("/api/notifications/telegram/link-code", json={"user_id": "founder-1"})
             code = lc.json()["link_code"]
-            client.post("/api/notifications/telegram/webhook", json={
-                "chat_id": "888", "user_id": "founder-1", "command_or_data": f"/start {code}",
-            })
+            wh = client.post(
+                "/api/notifications/telegram/webhook",
+                headers={"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret"},
+                json={"chat_id": "888", "user_id": "founder-1", "command_or_data": f"/start {code}"},
+            )
+            self.assertEqual(wh.status_code, 200)
             client.post("/api/notifications/preferences", json={
                 "user_id": "founder-1", "enabled": True, "paused": False,
                 "quiet_hours_start": None, "quiet_hours_end": None,
@@ -265,6 +271,10 @@ class TestPhase4ValidationAndTelegram(unittest.TestCase):
             vr._telegram_client_override = orig_t
             auth_deps._token_verifier_override = orig_ver
             auth_deps._membership_checker_override = orig_mem
+            if orig_tg_secret is None:
+                os.environ.pop("TELEGRAM_WEBHOOK_SECRET", None)
+            else:
+                os.environ["TELEGRAM_WEBHOOK_SECRET"] = orig_tg_secret
 
 
 if __name__ == "__main__":

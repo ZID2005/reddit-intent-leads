@@ -129,6 +129,22 @@ function HistoryRow({ run }: { run: SchedulerRunRecord }) {
 }
 
 // ─── Main card ─────────────────────────────────────────────────────────────────
+interface MiniStatProps {
+  label: string;
+  value: React.ReactNode;
+  subValue?: string;
+}
+
+function MiniStat({ label, value, subValue }: MiniStatProps) {
+  return (
+    <div className="bg-black/30 border border-white/[0.05] rounded-xl p-3">
+      <div className="font-mono text-[10px] text-white/22 tracking-widest uppercase mb-1">{label}</div>
+      <div className="font-mono text-sm text-white/70 font-medium">{value}</div>
+      {subValue && <div className="font-mono text-[10px] text-white/30 mt-1">{subValue}</div>}
+    </div>
+  );
+}
+
 export function SchedulerStatusCard({ shouldReduceMotion = false }: { shouldReduceMotion?: boolean }) {
   const {
     status, intervalHours, lastRunAt, nextRunAt,
@@ -147,14 +163,6 @@ export function SchedulerStatusCard({ shouldReduceMotion = false }: { shouldRedu
     const id = setInterval(tick, 5000);
     return () => clearInterval(id);
   }, [nextRunAt, lastRunAt]);
-
-  const MiniStat = ({ label, value, subValue }: { label: string; value: React.ReactNode; subValue?: string }) => (
-    <div className="bg-black/30 border border-white/[0.05] rounded-xl p-3">
-      <div className="font-mono text-[10px] text-white/22 tracking-widest uppercase mb-1">{label}</div>
-      <div className="font-mono text-sm text-white/70 font-medium">{value}</div>
-      {subValue && <div className="font-mono text-[10px] text-white/30 mt-1">{subValue}</div>}
-    </div>
-  );
 
   const INTERVAL_PILLS = [
     { hours: 1, label: '1h' },

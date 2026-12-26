@@ -10,6 +10,7 @@ export interface UserPreferences {
 
 const STORAGE_KEY = 'signalradar_preferences';
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const DEFAULT_PREFERENCES: UserPreferences = {
   browserNotificationsEnabled: true,
   highIntentThreshold: 80,
@@ -95,6 +96,7 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function usePreferences() {
   const context = useContext(PreferencesContext);
   if (context === undefined) {

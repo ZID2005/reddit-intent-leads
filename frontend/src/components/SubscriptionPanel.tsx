@@ -150,6 +150,7 @@ export function SubscriptionPanel({ subscription, loading, isPro, upgradePlan, u
 
   // Time until midnight reset
   const [resetIn, setResetIn] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     const compute = () => {
       const now = new Date();
@@ -159,6 +160,7 @@ export function SubscriptionPanel({ subscription, loading, isPro, upgradePlan, u
       const h = Math.floor(diff / 3_600_000);
       const m = Math.floor((diff % 3_600_000) / 60_000);
       setResetIn(`${h}h ${m}m`);
+      setNowMs(now.getTime());
     };
     compute();
     const id = setInterval(compute, 60_000);
@@ -168,7 +170,7 @@ export function SubscriptionPanel({ subscription, loading, isPro, upgradePlan, u
   // Days remaining for pro
   const daysRemaining = (() => {
     if (!subscription?.expires_at) return null;
-    const diff = new Date(subscription.expires_at).getTime() - Date.now();
+    const diff = new Date(subscription.expires_at).getTime() - nowMs;
     return Math.max(0, Math.ceil(diff / 86_400_000));
   })();
 

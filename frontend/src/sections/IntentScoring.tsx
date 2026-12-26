@@ -19,6 +19,110 @@ interface CategoryData {
   dimmed?: boolean;
 }
 
+interface CategoryCardProps {
+  card: CategoryData;
+  index: number;
+  isMobileLayout?: boolean;
+  isSelected: boolean;
+  isAnySelected: boolean;
+  prefersReducedMotion: boolean;
+  hasEntered: boolean;
+  onToggle: (index: number) => void;
+}
+
+function IntentCategoryCard({
+  card,
+  index,
+  isMobileLayout = false,
+  isSelected,
+  isAnySelected,
+  prefersReducedMotion,
+  hasEntered,
+  onToggle,
+}: CategoryCardProps) {
+  let cardOpacity = 1;
+  if (card.dimmed) cardOpacity = 0.6;
+  if (isAnySelected && !isSelected) cardOpacity = 0.5;
+
+  return (
+    <motion.div
+      variants={{
+        hidden: { opacity: 0, y: 40 },
+        visible: {
+          opacity: cardOpacity,
+          y: 0,
+          transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] },
+        },
+      }}
+      animate={prefersReducedMotion || !hasEntered ? undefined : {
+        y: [0, -8, 0],
+        opacity: cardOpacity,
+      }}
+      transition={{
+        y: {
+          duration: card.duration,
+          delay: card.delay,
+          ease: 'easeInOut',
+          repeat: Infinity,
+        },
+        opacity: { duration: 0.3 },
+      }}
+      onClick={() => onToggle(index)}
+      className={`card-liquid-glass rounded-[24px] p-5 cursor-pointer relative w-full md:w-[220px] ${card.borderAccent} ${
+        isSelected ? 'card-liquid-glass-selected' : ''
+      }`}
+    >
+      {card.hasDot && (
+        <span className="absolute top-4 right-4 flex h-2.5 w-2.5">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#C6FF34] opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#C6FF34]"></span>
+        </span>
+      )}
+
+      <div className="flex flex-col h-full text-left justify-between min-h-[170px]">
+        <div>
+          <div className="w-8 h-8 text-[#C6FF34] mb-3 flex items-center justify-start">
+            <card.icon className="w-6 h-6" />
+          </div>
+          <h3 className="font-display text-base font-bold text-white tracking-wide">
+            {card.name}
+          </h3>
+          <p className="font-sans text-[11px] text-white/45 mt-1 leading-relaxed">
+            {card.description}
+          </p>
+        </div>
+        <div>
+          <span className="font-spacemono text-[10px] bg-[#C6FF34]/10 border border-[#C6FF34]/20 text-[#C6FF34]/70 rounded-full px-2.5 py-1 inline-flex items-center gap-1.5 mt-4">
+            <span className="w-1 h-1 rounded-full bg-[#C6FF34]" />
+            Score: {card.min}-{card.max}
+          </span>
+        </div>
+      </div>
+
+      {/* Active Card Caret Indicator */}
+      <AnimatePresence>
+        {isSelected && !isMobileLayout && (
+          <motion.div
+            initial={{ opacity: 0, y: -8, scale: 0.5 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.5 }}
+            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute -bottom-3 left-1/2 -translate-x-1/2 z-20"
+          >
+            <div
+              className="w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[8px]"
+              style={{
+                borderTopColor: '#C6FF34',
+                filter: 'drop-shadow(0 4px 8px rgba(198,255,52,0.5))',
+              }}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}
+
 export function IntentScoring() {
   const prefersReducedMotion = usePrefersReducedMotion();
   const [activeCardIndex, setActiveCardIndex] = useState<number | null>(null);
@@ -158,97 +262,8 @@ export function IntentScoring() {
     }
   };
 
-  const CardComponent = ({ card, index, isMobileLayout = false }: { card: CategoryData; index: number; isMobileLayout?: boolean }) => {
-    const isSelected = activeCardIndex === index;
-    const isAnySelected = activeCardIndex !== null;
-    
-    let cardOpacity = 1;
-    if (card.dimmed) cardOpacity = 0.6;
-    if (isAnySelected && !isSelected) cardOpacity = 0.5;
-
-    return (
-      <motion.div
-        variants={{
-          hidden: { opacity: 0, y: 40 },
-          visible: { 
-            opacity: cardOpacity, 
-            y: 0,
-            transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] }
-          }
-        }}
-        animate={prefersReducedMotion || !hasEntered ? undefined : {
-          y: [0, -8, 0],
-          opacity: cardOpacity
-        }}
-        transition={{
-          y: {
-            duration: card.duration,
-            delay: card.delay,
-            ease: "easeInOut",
-            repeat: Infinity
-          },
-          opacity: { duration: 0.3 }
-        }}
-        onClick={() => {
-          if (isSelected) {
-            setActiveCardIndex(null);
-          } else {
-            setActiveCardIndex(index);
-          }
-        }}
-        className={`card-liquid-glass rounded-[24px] p-5 cursor-pointer relative w-full md:w-[220px] ${card.borderAccent} ${
-          isSelected ? 'card-liquid-glass-selected' : ''
-        }`}
-      >
-        {card.hasDot && (
-          <span className="absolute top-4 right-4 flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#C6FF34] opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#C6FF34]"></span>
-          </span>
-        )}
-
-        <div className="flex flex-col h-full text-left justify-between min-h-[170px]">
-          <div>
-            <div className="w-8 h-8 text-[#C6FF34] mb-3 flex items-center justify-start">
-              <card.icon className="w-6 h-6" />
-            </div>
-            <h3 className="font-display text-base font-bold text-white tracking-wide">
-              {card.name}
-            </h3>
-            <p className="font-sans text-[11px] text-white/45 mt-1 leading-relaxed">
-              {card.description}
-            </p>
-          </div>
-          <div>
-            <span className="font-spacemono text-[10px] bg-[#C6FF34]/10 border border-[#C6FF34]/20 text-[#C6FF34]/70 rounded-full px-2.5 py-1 inline-flex items-center gap-1.5 mt-4">
-              <span className="w-1 h-1 rounded-full bg-[#C6FF34]" />
-              Score: {card.min}-{card.max}
-            </span>
-          </div>
-        </div>
-
-        {/* Active Card Caret Indicator */}
-        <AnimatePresence>
-          {isSelected && !isMobileLayout && (
-            <motion.div
-              initial={{ opacity: 0, y: -8, scale: 0.5 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.5 }}
-              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute -bottom-3 left-1/2 -translate-x-1/2 z-20"
-            >
-              <div 
-                className="w-0 h-0 border-l-[8px] border-l-transparent border-r-[8px] border-r-transparent border-t-[8px]"
-                style={{
-                  borderTopColor: '#C6FF34',
-                  filter: 'drop-shadow(0 4px 8px rgba(198,255,52,0.5))'
-                }}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.div>
-    );
+  const handleToggleCard = (index: number) => {
+    setActiveCardIndex(prev => (prev === index ? null : index));
   };
 
   return (
@@ -320,26 +335,26 @@ export function IntentScoring() {
             {/* Top Row: [Card 1] [Card 2 Raised] [Card 3] */}
             <div className="flex flex-row justify-center items-start gap-8">
               <div className="translate-y-0">
-                <CardComponent card={categories[0]} index={0} />
+                <IntentCategoryCard card={categories[0]} index={0} isSelected={activeCardIndex === 0} isAnySelected={activeCardIndex !== null} prefersReducedMotion={prefersReducedMotion} hasEntered={hasEntered} onToggle={handleToggleCard} />
               </div>
               <div className="-translate-y-6">
-                <CardComponent card={categories[1]} index={1} />
+                <IntentCategoryCard card={categories[1]} index={1} isSelected={activeCardIndex === 1} isAnySelected={activeCardIndex !== null} prefersReducedMotion={prefersReducedMotion} hasEntered={hasEntered} onToggle={handleToggleCard} />
               </div>
               <div className="translate-y-0">
-                <CardComponent card={categories[2]} index={2} />
+                <IntentCategoryCard card={categories[2]} index={2} isSelected={activeCardIndex === 2} isAnySelected={activeCardIndex !== null} prefersReducedMotion={prefersReducedMotion} hasEntered={hasEntered} onToggle={handleToggleCard} />
               </div>
             </div>
             {/* Bottom Row: [Card 4] [Card 5] Centered */}
             <div className="flex flex-row justify-center items-center gap-8">
-              <CardComponent card={categories[3]} index={3} />
-              <CardComponent card={categories[4]} index={4} />
+              <IntentCategoryCard card={categories[3]} index={3} isSelected={activeCardIndex === 3} isAnySelected={activeCardIndex !== null} prefersReducedMotion={prefersReducedMotion} hasEntered={hasEntered} onToggle={handleToggleCard} />
+              <IntentCategoryCard card={categories[4]} index={4} isSelected={activeCardIndex === 4} isAnySelected={activeCardIndex !== null} prefersReducedMotion={prefersReducedMotion} hasEntered={hasEntered} onToggle={handleToggleCard} />
             </div>
           </div>
 
           {/* Mobile Layout stack */}
           <div className="flex md:hidden flex-col gap-6 w-full px-4">
             {categories.map((cat, idx) => (
-              <CardComponent key={cat.id} card={cat} index={idx} isMobileLayout />
+              <IntentCategoryCard key={cat.id} card={cat} index={idx} isMobileLayout isSelected={activeCardIndex === idx} isAnySelected={activeCardIndex !== null} prefersReducedMotion={prefersReducedMotion} hasEntered={hasEntered} onToggle={handleToggleCard} />
             ))}
           </div>
         </motion.div>

@@ -87,7 +87,11 @@ export function useFilters(allLeads: Lead[]): UseFiltersReturn {
   const togglePriority = useCallback((p: PriorityType) => {
     setFilters(prev => {
       const next = new Set(prev.priorities);
-      next.has(p) ? next.delete(p) : next.add(p);
+      if (next.has(p)) {
+        next.delete(p);
+      } else {
+        next.add(p);
+      }
       return { ...prev, priorities: next };
     });
   }, []);
@@ -95,7 +99,11 @@ export function useFilters(allLeads: Lead[]): UseFiltersReturn {
   const toggleCategory = useCallback((c: CategoryType) => {
     setFilters(prev => {
       const next = new Set(prev.categories);
-      next.has(c) ? next.delete(c) : next.add(c);
+      if (next.has(c)) {
+        next.delete(c);
+      } else {
+        next.add(c);
+      }
       return { ...prev, categories: next };
     });
   }, []);
@@ -103,7 +111,11 @@ export function useFilters(allLeads: Lead[]): UseFiltersReturn {
   const toggleSubreddit = useCallback((s: string) => {
     setFilters(prev => {
       const next = new Set(prev.subreddits);
-      next.has(s) ? next.delete(s) : next.add(s);
+      if (next.has(s)) {
+        next.delete(s);
+      } else {
+        next.add(s);
+      }
       return { ...prev, subreddits: next };
     });
   }, []);

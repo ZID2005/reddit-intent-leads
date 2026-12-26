@@ -10,7 +10,7 @@ export function normaliseRow(lead: any): Lead {
     ? String(lead.priority).toLowerCase()
     : 'low') as PriorityType;
 
-  let category: CategoryType = 'uncategorized';
+  let category: CategoryType;
   const rawCat = String(lead.category || '').trim().toLowerCase();
   if (!lead.category || rawCat === '' || rawCat === 'null') {
     category = 'uncategorized';
