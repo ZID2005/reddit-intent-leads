@@ -35,9 +35,9 @@ class ClusterStore(ABC):
         self,
         *,
         workspace_id: str = "default",
-        project_id: str = "default",
+        project_id: str | None = "default",
     ) -> list[ProblemClusterRecord]:
-        """Return all clusters for workspace/project ordered by rank score."""
+        """Return clusters for workspace (optionally filtered by project_id) ordered by rank score."""
 
     @abstractmethod
     def get_cluster(self, cluster_id: str) -> ProblemClusterRecord | None:
@@ -84,12 +84,12 @@ class InMemoryClusterStore(ClusterStore):
         self,
         *,
         workspace_id: str = "default",
-        project_id: str = "default",
+        project_id: str | None = "default",
     ) -> list[ProblemClusterRecord]:
         items = [
             c.model_copy(deep=True)
             for c in self._clusters.values()
-            if c.workspace_id == workspace_id and c.project_id == project_id
+            if c.workspace_id == workspace_id and (project_id is None or c.project_id == project_id)
         ]
         items.sort(key=compute_cluster_rank_score, reverse=True)
         return items
@@ -157,15 +157,12 @@ class SupabaseClusterStore(ClusterStore):
         self,
         *,
         workspace_id: str = "default",
-        project_id: str = "default",
+        project_id: str | None = "default",
     ) -> list[ProblemClusterRecord]:
-        resp = (
-            self._client.table(CLUSTERS_TABLE)
-            .select("*")
-            .eq("workspace_id", workspace_id)
-            .eq("project_id", project_id)
-            .execute()
-        )
+        q = self._client.table(CLUSTERS_TABLE).select("*").eq("workspace_id", workspace_id)
+        if project_id is not None:
+            q = q.eq("project_id", project_id)
+        resp = q.execute()
         items = [ProblemClusterRecord.model_validate(row) for row in (resp.data or [])]
         items.sort(key=compute_cluster_rank_score, reverse=True)
         return items

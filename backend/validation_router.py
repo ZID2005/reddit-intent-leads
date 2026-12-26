@@ -26,6 +26,7 @@ from backend.notifications.telegram_service import (
     SupabaseNotificationStore,
     TelegramDeliveryClient,
     dispatch_pending_outbox,
+    format_opportunity_alert_html,
     generate_link_code,
     handle_telegram_callback,
     hash_link_code,
@@ -338,8 +339,96 @@ def list_outbox(
     return {"count": len(items), "items": [i.model_dump(mode="json") for i in items]}
 
 
+@notifications_router.get("/telegram/status")
+def telegram_bot_status() -> dict[str, Any]:
+    from backend.notifications.telegram_poller import TELEGRAM_POLLER
+
+    return TELEGRAM_POLLER.snapshot()
+
+
+class TestAlertRequest(BaseModel):
+    user_id: str = Field(min_length=1)
+    workspace_id: str = "synthetic-demo"
+    project_id: str = "design-approvals"
+
+
+@notifications_router.post("/test-alert")
+def send_test_alert(
+    body: TestAlertRequest,
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    """Send one redesigned HTML Opportunity Alert card straight to the user's linked Telegram."""
+    assert_same_user(auth_user, body.user_id)
+    enforce_workspace_access(auth_user, body.workspace_id)
+    prefs = _get_notification_store().get_preferences(body.user_id)
+    if prefs is None or not prefs.telegram_chat_id:
+        raise HTTPException(status_code=400, detail="Link your Telegram chat first.")
+
+    # Use top real cluster if available so the test card shows live SignalRadar data
+    cluster_id = "test-preview"
+    card_html = format_opportunity_alert_html(
+        title="SignalRadar Test Opportunity",
+        project_id=body.project_id,
+        strength="strong",
+        freshness="fresh",
+        independent_count=8,
+        duplicate_count=1,
+        counterevidence_count=1,
+        relevance=94,
+        pain=78,
+        urgency=75,
+        purchase_intent=88,
+        alternatives=["Figma", "Asana", "email", "Frame.io"],
+        header="Redesigned live test card",
+    )
+    try:
+        from backend.intelligence.cluster_store import SupabaseClusterStore
+
+        clusters = SupabaseClusterStore().list_clusters(
+            workspace_id=body.workspace_id, project_id=body.project_id
+        )
+        if clusters:
+            c = clusters[0]
+            cluster_id = c.id
+            card_html = format_opportunity_alert_html(
+                title=c.issue_statement,
+                project_id=c.project_id,
+                strength=str(c.evidence_strength.value if hasattr(c.evidence_strength, "value") else c.evidence_strength),
+                freshness=str(c.freshness_status.value if hasattr(c.freshness_status, "value") else c.freshness_status),
+                independent_count=int(getattr(c, "independent_count", 0) or 0),
+                duplicate_count=int(getattr(c, "duplicate_count", 0) or 0),
+                counterevidence_count=int(getattr(c, "counterevidence_count", 0) or 0),
+                relevance=c.avg_relevance,
+                pain=c.avg_pain_severity,
+                urgency=c.avg_urgency,
+                purchase_intent=c.avg_purchase_intent,
+                alternatives=list(c.mentioned_alternatives or []),
+                header="Redesigned SignalRadar Alert",
+            )
+    except Exception as exc:
+        logger.warning("Using fallback test card (cluster lookup skipped): %s", exc)
+
+    ok, msg_id, _retry, err = _get_telegram_client().send_message(
+        prefs.telegram_chat_id,
+        card_html,
+        target_type="cluster",
+        target_id=cluster_id,
+        parse_mode="HTML",
+    )
+    if not ok:
+        raise HTTPException(status_code=502, detail=err or "Telegram send failed.")
+    return {"sent": True, "message_id": msg_id, "cluster_id": cluster_id}
+
+
 @notifications_router.post("/telegram/webhook", dependencies=[Depends(verify_telegram_webhook_secret)])
 def telegram_webhook(body: TelegramWebhookRequest) -> dict[str, Any]:
+    cluster_store = None
+    try:
+        from backend.intelligence.cluster_store import SupabaseClusterStore
+
+        cluster_store = SupabaseClusterStore()
+    except Exception:
+        pass
     return handle_telegram_callback(
         _get_notification_store(),
         _get_validation_store(),
@@ -347,4 +436,5 @@ def telegram_webhook(body: TelegramWebhookRequest) -> dict[str, Any]:
         user_id=body.user_id,
         command_or_data=body.command_or_data,
         update_id=body.update_id,
+        cluster_store=cluster_store,
     )

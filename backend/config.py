@@ -76,6 +76,25 @@ SCHEDULER_VALID_INTERVALS: tuple[int, ...] = (1, 3, 6, 12, 24)
 SCHEDULER_API_PORT: int = int(os.getenv("SCHEDULER_API_PORT", "8000"))
 
 # ---------------------------------------------------------------------------
+# SignalRadar 2.0 multi-source intelligence scheduler (zero-cost APIs)
+# ---------------------------------------------------------------------------
+INTELLIGENCE_SCHEDULER_ENABLED: bool = os.getenv("INTELLIGENCE_SCHEDULER_ENABLED", "true").lower() in ("1", "true", "yes")
+INTELLIGENCE_INTERVAL_HOURS: int = int(os.getenv("INTELLIGENCE_INTERVAL_HOURS", "12"))
+INTELLIGENCE_WORKSPACE_ID: str = os.getenv("INTELLIGENCE_WORKSPACE_ID", "synthetic-demo").strip() or "synthetic-demo"
+INTELLIGENCE_PROJECT_ID: str = os.getenv("INTELLIGENCE_PROJECT_ID", "design-approvals").strip() or "design-approvals"
+INTELLIGENCE_QUERY: str = os.getenv("INTELLIGENCE_QUERY", "client approval").strip() or "client approval"
+INTELLIGENCE_SE_SITE: str = os.getenv("INTELLIGENCE_SE_SITE", "pm").strip() or "pm"
+INTELLIGENCE_FETCH_LIMIT: int = max(1, min(20, int(os.getenv("INTELLIGENCE_FETCH_LIMIT", "5"))))
+INTELLIGENCE_SCORE_LIMIT: int = max(0, min(20, int(os.getenv("INTELLIGENCE_SCORE_LIMIT", "6"))))
+INTELLIGENCE_SCORE_SLEEP_SECONDS: float = max(0.0, float(os.getenv("INTELLIGENCE_SCORE_SLEEP_SECONDS", "12.0")))
+INTELLIGENCE_SCORE_MAX_TOKENS: int = max(1000, int(os.getenv("INTELLIGENCE_SCORE_MAX_TOKENS", "10000")))
+
+# ---------------------------------------------------------------------------
+# Telegram live polling worker (auto-skips if a public webhook URL is set)
+# ---------------------------------------------------------------------------
+TELEGRAM_POLLING_ENABLED: bool = os.getenv("TELEGRAM_POLLING_ENABLED", "true").lower() in ("1", "true", "yes")
+
+# ---------------------------------------------------------------------------
 # Reddit RSS Collector Settings
 # ---------------------------------------------------------------------------
 RSS_MAX_RETRIES: int = int(os.getenv("RSS_MAX_RETRIES", "3"))

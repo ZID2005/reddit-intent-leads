@@ -57,6 +57,25 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
     }[];
   } | null>(null);
   const [workspaces, setWorkspaces] = useState<{ id: string; name: string; role?: string }[]>([]);
+  const [projects, setProjects] = useState<{ project_id: string; observations: number; clusters: number }[]>([]);
+  const [intelScheduler, setIntelScheduler] = useState<{
+    enabled: boolean;
+    status: string;
+    interval_hours: number;
+    workspace_id: string;
+    project_id: string;
+    query: string;
+    se_site: string;
+    last_run_at: string | null;
+    next_run_at: string | null;
+    last_status: string | null;
+    last_hn_inserted: number;
+    last_se_inserted: number;
+    last_scored: number;
+    last_failed_retryable: number;
+    last_clusters_rebuilt: number;
+    last_error: string | null;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,17 +104,28 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
         project_id: filters.projectId,
       });
 
-      const [sigRes, oppRes, altRes, healthRes, wsRes] = await Promise.all([
+      const [sigRes, oppRes, altRes, healthRes, wsRes, projRes, schedRes] = await Promise.all([
         authFetch(`${API_BASE}/api/intelligence/signals?${sigParams.toString()}`),
         authFetch(`${API_BASE}/api/intelligence/opportunities?${oppParams.toString()}`),
         authFetch(`${API_BASE}/api/intelligence/alternatives?${altParams.toString()}`),
         authFetch(`${API_BASE}/api/intelligence/health?workspace_id=${encodeURIComponent(filters.workspaceId)}`),
         authFetch(`${API_BASE}/api/intelligence/workspaces`),
+        authFetch(`${API_BASE}/api/intelligence/projects?workspace_id=${encodeURIComponent(filters.workspaceId)}`),
+        authFetch(`${API_BASE}/api/scheduler/intelligence/status`),
       ]);
 
       if (wsRes.ok) {
         const wsData = await wsRes.json();
         setWorkspaces(wsData.items || []);
+      }
+      if (projRes.ok) {
+        const projData = await projRes.json();
+        setProjects(projData.items || []);
+      } else {
+        setProjects([]);
+      }
+      if (schedRes.ok) {
+        setIntelScheduler(await schedRes.json());
       }
 
       if (!sigRes.ok || !oppRes.ok || !altRes.ok) {
@@ -191,6 +221,32 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
     return Number(data.deleted_expired || 0);
   }, [filters.workspaceId, fetchAll]);
 
+  const triggerIntelRefresh = useCallback(async () => {
+    setError(null);
+    const res = await authFetch(`${API_BASE}/api/scheduler/intelligence/run`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || 'Could not trigger multi-source refresh.');
+    }
+    await fetchAll();
+  }, [fetchAll]);
+
+  const updateIntelSchedule = useCallback(async (intervalHours: number, enabled: boolean) => {
+    setError(null);
+    const res = await authFetch(`${API_BASE}/api/scheduler/intelligence/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ interval_hours: intervalHours, enabled }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || 'Could not update intelligence schedule.');
+    }
+    setIntelScheduler(await res.json());
+  }, []);
+
   return {
     filters,
     setFilters,
@@ -199,6 +255,8 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
     alternatives,
     health,
     workspaces,
+    projects,
+    intelScheduler,
     loading,
     rebuilding,
     error,
@@ -207,5 +265,7 @@ export function useIntelligence(initialWorkspace = 'synthetic-demo', initialProj
     toggleSaveCluster,
     createWorkspace,
     purgeExpired,
+    triggerIntelRefresh,
+    updateIntelSchedule,
   };
 }

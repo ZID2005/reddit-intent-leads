@@ -106,6 +106,10 @@ def run_classification_batch(
             else:
                 run.failed_retryable_count += 1
             errors_seen.append(f"{obs.external_id}: {exc}")
+            if sleep_seconds > 0 or exc.retry_after_seconds:
+                wait_s = min(max(float(exc.retry_after_seconds or 0) + 1.0, sleep_seconds), 30.0)
+                if wait_s > 0:
+                    time.sleep(wait_s)
             continue
         except TerminalScoringError as exc:
             obs_store.transition_status(

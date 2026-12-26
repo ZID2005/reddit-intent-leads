@@ -37,6 +37,8 @@ export function IntelligencePage({ user }: { user?: User | null }) {
     alternatives,
     health,
     workspaces,
+    projects,
+    intelScheduler,
     loading,
     rebuilding,
     error,
@@ -45,11 +47,15 @@ export function IntelligencePage({ user }: { user?: User | null }) {
     toggleSaveCluster,
     createWorkspace,
     purgeExpired,
+    triggerIntelRefresh,
+    updateIntelSchedule,
   } = useIntelligence();
   const va = useValidationAndAlerts(filters.workspaceId, filters.projectId, user?.id);
   const [newWsId, setNewWsId] = useState('');
   const [newWsName, setNewWsName] = useState('');
   const [purgeMsg, setPurgeMsg] = useState<string | null>(null);
+  const [schedMsg, setSchedMsg] = useState<string | null>(null);
+  const [tgMsg, setTgMsg] = useState<string | null>(null);
   const [hypothesis, setHypothesis] = useState('');
   const [interviewNotes, setInterviewNotes] = useState('');
   const [testType, setTestType] = useState('interview');
@@ -80,6 +86,26 @@ export function IntelligencePage({ user }: { user?: User | null }) {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            <label className="inline-flex items-center gap-1.5 text-xs font-mono text-white/50 bg-white/[0.04] border border-white/10 rounded-lg px-2.5 py-1.5">
+              <span>Project:</span>
+              <select
+                aria-label="Active project"
+                value={filters.projectId}
+                onChange={e => setFilters(prev => ({ ...prev, projectId: e.target.value }))}
+                className="bg-transparent text-white font-mono focus:outline-none cursor-pointer"
+              >
+                {!projects.some(p => p.project_id === filters.projectId) && (
+                  <option className="bg-[#0d0d10]" value={filters.projectId}>
+                    {filters.projectId}
+                  </option>
+                )}
+                {projects.map(p => (
+                  <option className="bg-[#0d0d10]" key={p.project_id} value={p.project_id}>
+                    {p.project_id} ({p.observations} obs · {p.clusters} cluster{p.clusters === 1 ? '' : 's'})
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               onClick={refresh}
               disabled={loading}
@@ -613,7 +639,31 @@ export function IntelligencePage({ user }: { user?: User | null }) {
                   >
                     Generate Link Code
                   </button>
+                  {va.prefs.telegram_linked && (
+                    <button
+                      onClick={async () => {
+                        try {
+                          const res = await va.sendTestAlert();
+                          setTgMsg(`Sent redesigned alert card (msg_id=${res.message_id}) — tap Save/Dismiss/Pause in Telegram!`);
+                        } catch (err: unknown) {
+                          setTgMsg(err instanceof Error ? err.message : 'Failed to send test alert.');
+                        }
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 font-mono font-semibold cursor-pointer"
+                    >
+                      Send Test Card
+                    </button>
+                  )}
                 </div>
+
+                {tgMsg && <div className="text-xs font-mono text-[#C6FF34]">{tgMsg}</div>}
+
+                {va.botStatus && (
+                  <div className="text-xs font-mono text-white/60">
+                    Bot: {va.botStatus.bot_username ? `@${va.botStatus.bot_username}` : 'configured'} · Mode: {va.botStatus.mode}
+                    {va.botStatus.running ? ' (live instant callbacks active)' : ''} · Commands: /status · /digest · /pause · /resume · /help · /stop
+                  </div>
+                )}
 
                 {va.linkCommand && (
                   <div className="bg-black/50 border border-[#C6FF34]/30 rounded-lg px-3 py-2 text-xs font-mono text-[#C6FF34]">
@@ -706,6 +756,111 @@ export function IntelligencePage({ user }: { user?: User | null }) {
                 </button>
               </form>
             </div>
+
+            {intelScheduler && (
+              <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <h2 className="text-base font-semibold text-white">Automated Multi-Source Refresh (Free APIs)</h2>
+                    <p className="text-xs text-white/50">
+                      Official Hacker News + Stack Exchange APIs with saved cursors and gentle 12s Groq pacing.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      onClick={async () => {
+                        try {
+                          await updateIntelSchedule(intelScheduler.interval_hours, !intelScheduler.enabled);
+                          setSchedMsg(
+                            intelScheduler.enabled
+                              ? 'Multi-source scheduler paused.'
+                              : `Multi-source scheduler enabled (every ${intelScheduler.interval_hours}h).`
+                          );
+                        } catch (err: unknown) {
+                          setSchedMsg(err instanceof Error ? err.message : 'Failed to toggle scheduler.');
+                        }
+                      }}
+                      className="px-3 py-1.5 text-xs font-mono rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white/80 cursor-pointer"
+                    >
+                      {intelScheduler.enabled ? 'Pause Auto-Refresh' : 'Enable Auto-Refresh'}
+                    </button>
+                    <button
+                      onClick={async () => {
+                        try {
+                          await triggerIntelRefresh();
+                          setSchedMsg('Multi-source refresh started in background.');
+                        } catch (err: unknown) {
+                          setSchedMsg(err instanceof Error ? err.message : 'Failed to trigger refresh.');
+                        }
+                      }}
+                      disabled={intelScheduler.status === 'running'}
+                      className="px-3 py-1.5 text-xs font-mono font-semibold rounded-lg bg-[#C6FF34] text-black hover:bg-[#b8f028] cursor-pointer disabled:opacity-50"
+                    >
+                      {intelScheduler.status === 'running' ? 'Running...' : 'Run Refresh Now'}
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-mono">
+                  <div className="bg-black/40 border border-white/10 rounded-lg p-3">
+                    <div className="text-white/40 text-[10px]">Status</div>
+                    <div className="text-sm font-semibold text-white">
+                      {intelScheduler.enabled ? intelScheduler.status : 'paused'}
+                    </div>
+                  </div>
+                  <div className="bg-black/40 border border-white/10 rounded-lg p-3">
+                    <div className="text-white/40 text-[10px]">Query / Site</div>
+                    <div className="text-sm font-semibold text-white truncate">
+                      {intelScheduler.query} · {intelScheduler.se_site}
+                    </div>
+                  </div>
+                  <div className="bg-black/40 border border-white/10 rounded-lg p-3">
+                    <div className="text-white/40 text-[10px]">Last HN / SE Added</div>
+                    <div className="text-sm font-semibold text-[#C6FF34]">
+                      +{intelScheduler.last_hn_inserted} / +{intelScheduler.last_se_inserted}
+                    </div>
+                  </div>
+                  <div className="bg-black/40 border border-white/10 rounded-lg p-3">
+                    <div className="text-white/40 text-[10px]">Last Scored / Clusters</div>
+                    <div className="text-sm font-semibold text-white">
+                      {intelScheduler.last_scored} / {intelScheduler.last_clusters_rebuilt}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-white/50">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span>Interval:</span>
+                    {[1, 3, 6, 12, 24].map(h => (
+                      <button
+                        key={h}
+                        onClick={async () => {
+                          try {
+                            await updateIntelSchedule(h, intelScheduler.enabled);
+                            setSchedMsg(`Schedule updated to every ${h}h.`);
+                          } catch (err: unknown) {
+                            setSchedMsg(err instanceof Error ? err.message : 'Failed to update interval.');
+                          }
+                        }}
+                        className={`px-2 py-0.5 rounded border cursor-pointer ${
+                          intelScheduler.interval_hours === h
+                            ? 'bg-[#C6FF34] text-black border-[#C6FF34] font-semibold'
+                            : 'bg-white/5 text-white/60 border-white/10 hover:text-white'
+                        }`}
+                      >
+                        {h}h
+                      </button>
+                    ))}
+                  </div>
+                  <div>
+                    Next run: {intelScheduler.next_run_at ? new Date(intelScheduler.next_run_at).toLocaleString() : '—'}
+                  </div>
+                </div>
+                {(schedMsg || intelScheduler.last_error) && (
+                  <div className={`text-xs font-mono ${intelScheduler.last_error && !schedMsg ? 'text-amber-300' : 'text-[#C6FF34]'}`}>
+                    {schedMsg || `Last warning: ${intelScheduler.last_error}`}
+                  </div>
+                )}
+              </div>
+            )}
 
             {health && (
               <>

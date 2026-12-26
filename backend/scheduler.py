@@ -57,6 +57,7 @@ from backend.config import (
     SCHEDULER_API_PORT,
     ALLOWED_ORIGINS,
 )
+from backend.intelligence_scheduler import INTELLIGENCE_STATE, run_intelligence_refresh
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -504,6 +505,40 @@ def _schedule_job(interval_hours: int) -> None:
         )
 
 
+def _get_intelligence_next_run_iso(interval_hours: int) -> str:
+    from datetime import timedelta
+
+    job = scheduler.get_job("intelligence_pipeline")
+    if job is not None:
+        nrt = getattr(job, "next_run_time", None)
+        if nrt is not None:
+            return nrt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (datetime.now(timezone.utc) + timedelta(hours=interval_hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _schedule_intelligence_job(interval_hours: int, enabled: bool) -> None:
+    """(Re-)schedule the zero-cost multi-source intelligence refresh job."""
+    existing = scheduler.get_job("intelligence_pipeline")
+    if existing is not None:
+        scheduler.remove_job("intelligence_pipeline")
+
+    if not enabled:
+        INTELLIGENCE_STATE.set(enabled=False, interval_hours=interval_hours, next_run_at=None)
+        logger.info("Intelligence multi-source refresh scheduler disabled.")
+        return
+
+    scheduler.add_job(
+        run_intelligence_refresh,
+        trigger=IntervalTrigger(hours=interval_hours),
+        id="intelligence_pipeline",
+        name="HN + StackExchange -> Phase 2 -> Clusters",
+        replace_existing=True,
+    )
+    next_iso = _get_intelligence_next_run_iso(interval_hours)
+    INTELLIGENCE_STATE.set(enabled=True, interval_hours=interval_hours, next_run_at=next_iso)
+    logger.info("Scheduled intelligence refresh job every %d hour(s). Next run: %s", interval_hours, next_iso)
+
+
 # ---------------------------------------------------------------------------
 # FastAPI app
 # ---------------------------------------------------------------------------
@@ -521,6 +556,7 @@ async def lifespan(app: FastAPI):
 
     # Now schedule the job — next_run_time will be populated correctly
     _schedule_job(STATE.interval_hours)
+    _schedule_intelligence_job(INTELLIGENCE_STATE.interval_hours, INTELLIGENCE_STATE.enabled)
 
     # Re-read next_run_time after scheduler is live
     next_run_iso = _get_next_run_iso(STATE.interval_hours)
@@ -537,9 +573,23 @@ async def lifespan(app: FastAPI):
     logger.info("Health     : http://localhost:%d/health", SCHEDULER_API_PORT)
     logger.info("=" * 60)
 
+    # Start instant local Telegram long-polling when token is set and no webhook is configured
+    try:
+        from backend.notifications.telegram_poller import TELEGRAM_POLLER
+
+        TELEGRAM_POLLER.start()
+    except Exception as exc:
+        logger.warning("Telegram poller startup skipped: %s", exc)
+
     yield
 
     # ── Shutdown ───────────────────────────────────────────────────────────
+    try:
+        from backend.notifications.telegram_poller import TELEGRAM_POLLER
+
+        TELEGRAM_POLLER.stop()
+    except Exception:
+        pass
     logger.info("Shutting down scheduler...")
     scheduler.shutdown(wait=False)
     logger.info("Scheduler stopped.")
@@ -597,6 +647,11 @@ app.add_middleware(
 
 class ConfigRequest(BaseModel):
     interval_hours: int
+
+
+class IntelligenceConfigRequest(BaseModel):
+    interval_hours: int
+    enabled: bool = True
 
 
 class StatusResponse(BaseModel):
@@ -686,6 +741,46 @@ def get_history(limit: int = 20) -> list[dict[str, Any]]:
     except Exception as exc:
         logger.error("Failed to fetch run history: %s", exc)
         raise HTTPException(status_code=500, detail="Could not fetch history.")
+
+
+@app.get("/api/scheduler/intelligence/status")
+def get_intelligence_scheduler_status() -> dict[str, Any]:
+    """Return status and next run time for the zero-cost HN + Stack Exchange refresh job."""
+    snap = INTELLIGENCE_STATE.snapshot()
+    if snap["enabled"]:
+        job = scheduler.get_job("intelligence_pipeline")
+        if job is not None:
+            nrt = getattr(job, "next_run_time", None)
+            if nrt is not None:
+                iso = nrt.strftime("%Y-%m-%dT%H:%M:%SZ")
+                snap["next_run_at"] = iso
+                INTELLIGENCE_STATE.set(next_run_at=iso)
+    return snap
+
+
+@app.post("/api/scheduler/intelligence/run")
+def trigger_intelligence_run(_auth_user: str = Depends(require_admin_or_verified_user)) -> dict[str, str]:
+    """Trigger an immediate HN + Stack Exchange -> score -> cluster refresh."""
+    if INTELLIGENCE_STATE.status == "running":
+        raise HTTPException(status_code=409, detail="Intelligence refresh is already running.")
+    thread = threading.Thread(target=run_intelligence_refresh, daemon=True, name="manual-intel-run")
+    thread.start()
+    return {"message": "Intelligence refresh triggered."}
+
+
+@app.post("/api/scheduler/intelligence/config")
+def update_intelligence_config(
+    body: IntelligenceConfigRequest,
+    _auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    """Update the intelligence scheduler interval or enabled state."""
+    if body.interval_hours not in SCHEDULER_VALID_INTERVALS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"interval_hours must be one of {list(SCHEDULER_VALID_INTERVALS)}.",
+        )
+    _schedule_intelligence_job(body.interval_hours, body.enabled)
+    return INTELLIGENCE_STATE.snapshot()
 
 
 @app.get("/health")

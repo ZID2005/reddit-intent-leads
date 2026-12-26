@@ -1,6 +1,7 @@
 """SignalRadar 2.0 opt-in Telegram notification package (Phase 4)."""
 
 from backend.notifications.telegram_service import (
+    BOT_COMMANDS,
     InMemoryNotificationStore,
     NotificationFrequency,
     NotificationOutboxItem,
@@ -9,7 +10,9 @@ from backend.notifications.telegram_service import (
     OutboxStatus,
     SupabaseNotificationStore,
     TelegramDeliveryClient,
+    build_alert_keyboard,
     dispatch_pending_outbox,
+    format_opportunity_alert_html,
     generate_link_code,
     handle_telegram_callback,
     hash_link_code,
@@ -18,6 +21,7 @@ from backend.notifications.telegram_service import (
 )
 
 __all__ = [
+    "BOT_COMMANDS",
     "InMemoryNotificationStore",
     "NotificationFrequency",
     "NotificationOutboxItem",
@@ -26,7 +30,9 @@ __all__ = [
     "OutboxStatus",
     "SupabaseNotificationStore",
     "TelegramDeliveryClient",
+    "build_alert_keyboard",
     "dispatch_pending_outbox",
+    "format_opportunity_alert_html",
     "generate_link_code",
     "handle_telegram_callback",
     "hash_link_code",

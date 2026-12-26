@@ -61,6 +61,13 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
   const [tests, setTests] = useState<ValidationTestItem[]>([]);
   const [prefs, setPrefs] = useState<NotificationPrefsItem | null>(null);
   const [outbox, setOutbox] = useState<OutboxItem[]>([]);
+  const [botStatus, setBotStatus] = useState<{
+    running: boolean;
+    mode: string;
+    bot_username: string | null;
+    updates_processed: number;
+    last_error: string | null;
+  } | null>(null);
   const [linkCommand, setLinkCommand] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,10 +80,11 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
     setLoading(true);
     setError(null);
     try {
-      const [testsRes, prefsRes, outboxRes] = await Promise.all([
+      const [testsRes, prefsRes, outboxRes, botRes] = await Promise.all([
         authFetch(`${API_BASE}/api/validation/tests?workspace_id=${encodeURIComponent(workspaceId)}&project_id=${encodeURIComponent(projectId)}`),
         authFetch(`${API_BASE}/api/notifications/preferences?user_id=${encodeURIComponent(userId)}`),
         authFetch(`${API_BASE}/api/notifications/outbox?user_id=${encodeURIComponent(userId)}`),
+        authFetch(`${API_BASE}/api/notifications/telegram/status`),
       ]);
       if (!testsRes.ok || !prefsRes.ok || !outboxRes.ok) {
         throw new Error('Could not load validation or alert settings.');
@@ -89,6 +97,9 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
       setTests(tData.items || []);
       setPrefs(pData);
       setOutbox(oData.items || []);
+      if (botRes.ok) {
+        setBotStatus(await botRes.json());
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load Phase 4 data.');
     } finally {
@@ -165,10 +176,32 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
     setLinkCommand(data.command);
   }, [userId, workspaceId]);
 
+  const sendTestAlert = useCallback(async () => {
+    if (!userId) {
+      throw new Error('Sign in required to send a test alert.');
+    }
+    setError(null);
+    const res = await authFetch(`${API_BASE}/api/notifications/test-alert`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: userId,
+        workspace_id: workspaceId,
+        project_id: projectId,
+      }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || 'Could not send test alert.');
+    }
+    return await res.json();
+  }, [userId, workspaceId, projectId]);
+
   return {
     tests,
     prefs,
     outbox,
+    botStatus,
     linkCommand,
     loading,
     error,
@@ -177,5 +210,6 @@ export function useValidationAndAlerts(workspaceId = 'synthetic-demo', projectId
     updateDecision,
     savePrefs,
     generateLinkCode,
+    sendTestAlert,
   };
 }

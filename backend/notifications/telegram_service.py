@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import html
 import logging
 import os
 import secrets
@@ -218,6 +219,10 @@ class NotificationStore(ABC):
         ...
 
     @abstractmethod
+    def find_by_link_code_hash(self, code_hash: str) -> NotificationPreferences | None:
+        ...
+
+    @abstractmethod
     def enqueue_outbox(self, item: NotificationOutboxItem) -> tuple[NotificationOutboxItem, bool]:
         """Insert idempotently on (user_id, signal_key). Returns (item, created_new)."""
 
@@ -254,6 +259,12 @@ class InMemoryNotificationStore(NotificationStore):
     def find_by_chat_id(self, chat_id: str) -> NotificationPreferences | None:
         for p in self._prefs.values():
             if p.telegram_chat_id == str(chat_id):
+                return p.model_copy(deep=True)
+        return None
+
+    def find_by_link_code_hash(self, code_hash: str) -> NotificationPreferences | None:
+        for p in self._prefs.values():
+            if p.link_code_hash and hmac.compare_digest(p.link_code_hash, code_hash):
                 return p.model_copy(deep=True)
         return None
 
@@ -331,6 +342,16 @@ class SupabaseNotificationStore(NotificationStore):
         )
         return NotificationPreferences.model_validate(resp.data[0]) if resp.data else None
 
+    def find_by_link_code_hash(self, code_hash: str) -> NotificationPreferences | None:
+        resp = (
+            self._client.table(PREFS_TABLE)
+            .select("*")
+            .eq("link_code_hash", code_hash)
+            .limit(1)
+            .execute()
+        )
+        return NotificationPreferences.model_validate(resp.data[0]) if resp.data else None
+
     def enqueue_outbox(self, item: NotificationOutboxItem) -> tuple[NotificationOutboxItem, bool]:
         try:
             resp = self._client.table(OUTBOX_TABLE).insert(item.to_db_row()).execute()
@@ -377,14 +398,114 @@ class SupabaseNotificationStore(NotificationStore):
         return NotificationOutboxItem.model_validate(resp.data[0]) if resp.data else copy
 
 
+BOT_COMMANDS: list[dict[str, str]] = [
+    {"command": "status", "description": "View alert status, filters, and sent count"},
+    {"command": "digest", "description": "Show top opportunities from your workspace"},
+    {"command": "pause", "description": "Pause incoming Telegram alerts"},
+    {"command": "resume", "description": "Resume incoming Telegram alerts"},
+    {"command": "help", "description": "Show available bot commands"},
+    {"command": "stop", "description": "Unlink this chat from SignalRadar"},
+]
+
+
+def _score_bar(value: int | None, width: int = 10) -> str:
+    if value is None:
+        return "░" * width
+    clamped = max(0, min(100, int(value)))
+    filled = round((clamped / 100) * width)
+    return ("█" * filled) + ("░" * (width - filled))
+
+
+def format_opportunity_alert_html(
+    *,
+    title: str,
+    project_id: str = "design-approvals",
+    strength: str = "moderate",
+    freshness: str = "fresh",
+    independent_count: int = 0,
+    duplicate_count: int = 0,
+    counterevidence_count: int = 0,
+    relevance: int | None = None,
+    pain: int | None = None,
+    urgency: int | None = None,
+    purchase_intent: int | None = None,
+    alternatives: list[str] | None = None,
+    top_quote: str | None = None,
+    header: str = "SignalRadar Opportunity",
+) -> str:
+    """Render a crisp, scannable Telegram HTML card with safe escaping."""
+    strength_l = strength.lower()
+    strength_dot = "🟢" if strength_l == "strong" else ("🟡" if strength_l == "moderate" else "⚪")
+    fresh_dot = "🕒" if freshness.lower() == "fresh" else "🕰"
+    lines = [
+        f"{strength_dot} <b>{html.escape(strength.upper())}</b>  ·  {fresh_dot} {html.escape(freshness.capitalize())}  ·  <code>{html.escape(project_id)}</code>",
+        "━━━━━━━━━━━━━━━━━━",
+        f"<b>{html.escape(title)}</b>",
+        f"<i>{html.escape(header)}</i>",
+        "",
+        "<b>Evidence</b>",
+        (
+            f"• <code>{independent_count}</code> independent  ·  "
+            f"<code>{duplicate_count}</code> dup filtered  ·  "
+            f"<code>{counterevidence_count}</code> counterexample"
+        ),
+        "",
+        "<b>Scores</b>",
+        f"<code>REL   </code> <code>{_score_bar(relevance)}</code>  <b>{'—' if relevance is None else relevance}</b>",
+        f"<code>PAIN  </code> <code>{_score_bar(pain)}</code>  <b>{'—' if pain is None else pain}</b>",
+        f"<code>URG   </code> <code>{_score_bar(urgency)}</code>  <b>{'—' if urgency is None else urgency}</b>",
+        f"<code>INTENT</code> <code>{_score_bar(purchase_intent)}</code>  <b>{'—' if purchase_intent is None else purchase_intent}</b>",
+    ]
+    if alternatives:
+        alt_pills = "  ".join(f"<code>{html.escape(a)}</code>" for a in alternatives[:6])
+        lines.extend(["", "<b>Alternatives mentioned</b>", alt_pills])
+    if top_quote:
+        trimmed = top_quote.strip()[:220]
+        lines.extend(["", f"<blockquote>“{html.escape(trimmed)}”</blockquote>"])
+    lines.extend(["", "<i>Tap an action below — syncs directly with SignalRadar.</i>"])
+    return "\n".join(lines)[:1500]
+
+
+def build_alert_keyboard(
+    *,
+    target_type: str = "cluster",
+    target_id: str = "",
+    dashboard_url: str | None = None,
+    saved: bool = False,
+    dismissed: bool = False,
+    paused: bool = False,
+) -> dict[str, list[list[dict[str, str]]]]:
+    """Build stateful two-row inline keyboard for an alert card."""
+    save_label = "✅ Saved" if saved else "⭐ Save"
+    dismiss_label = "🚫 Dismissed" if dismissed else "✕ Dismiss"
+    row1 = [
+        {"text": save_label, "callback_data": f"save:{target_type}:{target_id}"},
+        {"text": dismiss_label, "callback_data": f"dismiss:{target_type}:{target_id}"},
+    ]
+    row2: list[dict[str, str]] = []
+    if dashboard_url and dashboard_url.startswith(("https://", "http://")) and "localhost" not in dashboard_url and "127.0.0.1" not in dashboard_url:
+        row2.append({"text": "🔎 Open evidence", "url": dashboard_url})
+    else:
+        row2.append({"text": "📊 Status", "callback_data": "status:alerts:info"})
+    if paused:
+        row2.append({"text": "▶ Resume alerts", "callback_data": "resume:alerts:all"})
+    else:
+        row2.append({"text": "⏸ Pause", "callback_data": "pause:alerts:all"})
+    return {"inline_keyboard": [row1, row2]}
+
+
 class TelegramDeliveryClient:
     """Server-side Telegram Bot API wrapper with safe mock mode when token is unset."""
 
-    def __init__(self, bot_token: str | None = None, post_fn: Any | None = None) -> None:
+    def __init__(self, bot_token: str | None = None, post_fn: Any | None = None, get_fn: Any | None = None) -> None:
         self.bot_token = (
             bot_token if bot_token is not None else os.getenv("TELEGRAM_BOT_TOKEN", "")
         ).strip()
         self._post = post_fn or requests.post
+        self._get = get_fn or requests.get
+
+    def _api_url(self, method: str) -> str:
+        return f"https://api.telegram.org/bot{self.bot_token}/{method}"
 
     def send_message(
         self,
@@ -394,38 +515,30 @@ class TelegramDeliveryClient:
         target_type: str = "cluster",
         target_id: str = "",
         dashboard_url: str | None = None,
+        parse_mode: str = "HTML",
+        reply_markup: dict[str, Any] | None = None,
     ) -> tuple[bool, str | None, int | None, str | None]:
-        """Send one Telegram message with inline Save/Dismiss/Open/Pause buttons.
-
-        Returns:
-            (success, provider_message_id, retry_after_seconds, error_message)
-        """
+        """Send one Telegram alert card with inline Save/Dismiss/Status/Pause buttons."""
         if not self.bot_token:
             logger.info("[MOCK TELEGRAM] chat_id=%s target=%s:%s", chat_id, target_type, target_id)
             return True, f"mock-{uuid4().hex[:8]}", None, None
 
-        buttons = [
-            [
-                {"text": "Save", "callback_data": f"save:{target_type}:{target_id}"},
-                {"text": "Dismiss", "callback_data": f"dismiss:{target_type}:{target_id}"},
-            ],
-            [{"text": "Pause alerts", "callback_data": "pause:alerts:all"}],
-        ]
-        if dashboard_url:
-            buttons[1].insert(0, {"text": "Open evidence", "url": dashboard_url})
+        markup = reply_markup or build_alert_keyboard(
+            target_type=target_type,
+            target_id=target_id,
+            dashboard_url=dashboard_url,
+        )
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": text,
+            "reply_markup": markup,
+            "disable_web_page_preview": True,
+        }
+        if parse_mode:
+            payload["parse_mode"] = parse_mode
 
-        url = f"https://api.telegram.org/bot{self.bot_token}/sendMessage"
         try:
-            resp = self._post(
-                url,
-                json={
-                    "chat_id": chat_id,
-                    "text": text,
-                    "reply_markup": {"inline_keyboard": buttons},
-                    "disable_web_page_preview": True,
-                },
-                timeout=15.0,
-            )
+            resp = self._post(self._api_url("sendMessage"), json=payload, timeout=15.0)
         except Exception as exc:
             return False, None, 30, sanitize_error_message(f"network:{type(exc).__name__}")
 
@@ -448,6 +561,125 @@ class TelegramDeliveryClient:
         except Exception:
             msg_id = None
         return True, msg_id, None, None
+
+    def send_plain_message(
+        self,
+        chat_id: str,
+        text: str,
+        *,
+        parse_mode: str = "HTML",
+        reply_markup: dict[str, Any] | None = None,
+    ) -> bool:
+        """Send a command reply or confirmation card."""
+        if not self.bot_token:
+            return True
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": text,
+            "disable_web_page_preview": True,
+        }
+        if parse_mode:
+            payload["parse_mode"] = parse_mode
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        try:
+            resp = self._post(self._api_url("sendMessage"), json=payload, timeout=12.0)
+            return resp.status_code == 200
+        except Exception:
+            return False
+
+    def answer_callback_query(
+        self,
+        callback_query_id: str,
+        text: str,
+        *,
+        show_alert: bool = False,
+    ) -> bool:
+        """Acknowledge an inline button tap immediately so Telegram stops spinning."""
+        if not self.bot_token or not callback_query_id:
+            return True
+        try:
+            resp = self._post(
+                self._api_url("answerCallbackQuery"),
+                json={
+                    "callback_query_id": callback_query_id,
+                    "text": text[:190],
+                    "show_alert": show_alert,
+                },
+                timeout=8.0,
+            )
+            return resp.status_code == 200
+        except Exception:
+            return False
+
+    def edit_message_reply_markup(
+        self,
+        chat_id: str,
+        message_id: int | str,
+        reply_markup: dict[str, Any],
+    ) -> bool:
+        """Update inline button labels in place (e.g. Save -> Saved)."""
+        if not self.bot_token or not message_id:
+            return True
+        try:
+            resp = self._post(
+                self._api_url("editMessageReplyMarkup"),
+                json={
+                    "chat_id": chat_id,
+                    "message_id": int(message_id),
+                    "reply_markup": reply_markup,
+                },
+                timeout=8.0,
+            )
+            return resp.status_code == 200
+        except Exception:
+            return False
+
+    def get_webhook_info(self) -> dict[str, Any]:
+        if not self.bot_token:
+            return {}
+        try:
+            resp = self._get(self._api_url("getWebhookInfo"), timeout=10.0)
+            if resp.status_code == 200 and resp.json().get("ok"):
+                return resp.json().get("result") or {}
+        except Exception:
+            pass
+        return {}
+
+    def get_me(self) -> dict[str, Any]:
+        if not self.bot_token:
+            return {}
+        try:
+            resp = self._get(self._api_url("getMe"), timeout=10.0)
+            if resp.status_code == 200 and resp.json().get("ok"):
+                return resp.json().get("result") or {}
+        except Exception:
+            pass
+        return {}
+
+    def get_updates(self, *, offset: int | None = None, timeout: int = 20) -> list[dict[str, Any]]:
+        if not self.bot_token:
+            return []
+        params: dict[str, Any] = {"timeout": timeout, "allowed_updates": '["message","callback_query"]'}
+        if offset is not None:
+            params["offset"] = offset
+        resp = self._get(self._api_url("getUpdates"), params=params, timeout=timeout + 10)
+        if resp.status_code == 200 and resp.json().get("ok"):
+            return resp.json().get("result") or []
+        return []
+
+    def set_my_commands(self, commands: list[dict[str, str]] | None = None) -> bool:
+        if not self.bot_token:
+            return True
+        try:
+            resp = self._post(
+                self._api_url("setMyCommands"),
+                json={"commands": commands or BOT_COMMANDS},
+                timeout=10.0,
+            )
+            return resp.status_code == 200
+        except Exception:
+            return False
 
 
 def dispatch_pending_outbox(
@@ -515,6 +747,78 @@ def dispatch_pending_outbox(
     return stats
 
 
+def _format_status_html(prefs: NotificationPreferences, notif_store: NotificationStore) -> str:
+    state_badge = "⏸ <b>Paused</b>" if prefs.paused else ("🟢 <b>Active</b>" if prefs.enabled else "⚪ <b>Disabled</b>")
+    sent_count = len(notif_store.list_outbox(user_id=prefs.user_id, status=OutboxStatus.SENT))
+    cats = ", ".join(prefs.opt_in_categories) if prefs.opt_in_categories else "all"
+    quiet = (
+        f"{prefs.quiet_hours_start:02d}:00–{prefs.quiet_hours_end:02d}:00 ({prefs.timezone})"
+        if prefs.quiet_hours_start is not None and prefs.quiet_hours_end is not None
+        else "off"
+    )
+    return "\n".join([
+        "<b>SignalRadar Alert Status</b>",
+        "━━━━━━━━━━━━━━━━━━",
+        f"State: {state_badge}",
+        f"Workspace: <code>{html.escape(prefs.workspace_id)}</code>",
+        f"Frequency: <code>{html.escape(prefs.frequency.value)}</code>",
+        f"Filters: <code>rel ≥ {prefs.min_relevance}</code>  ·  <code>intent ≥ {prefs.min_purchase_intent}</code>",
+        f"Categories: <code>{html.escape(cats)}</code>",
+        f"Quiet hours: <code>{html.escape(quiet)}</code>",
+        f"Alerts delivered: <code>{sent_count}</code>",
+    ])
+
+
+def _format_help_html() -> str:
+    return "\n".join([
+        "<b>SignalRadar Bot Commands</b>",
+        "━━━━━━━━━━━━━━━━━━",
+        "• /status — Live alert settings & sent count",
+        "• /digest — Top opportunities snapshot",
+        "• /pause — Pause incoming alerts",
+        "• /resume — Resume incoming alerts",
+        "• /stop — Unlink this chat from SignalRadar",
+        "• /help — Show this menu",
+    ])
+
+
+def _format_digest_html(workspace_id: str, cluster_store: Any | None) -> str:
+    if cluster_store is None:
+        return "<i>Digest unavailable right now — try opening SignalRadar Intelligence.</i>"
+    try:
+        clusters = cluster_store.list_clusters(workspace_id=workspace_id, project_id=None)
+    except Exception:
+        return "<i>Could not fetch opportunities right now.</i>"
+    if not clusters:
+        return f"No opportunity clusters found in <code>{html.escape(workspace_id)}</code> yet."
+    ranked = sorted(
+        clusters,
+        key=lambda c: (
+            {"strong": 3, "moderate": 2, "weak": 1}.get(str(getattr(c, "evidence_strength", "")).lower(), 0),
+            int(getattr(c, "avg_relevance", 0) or 0),
+            int(getattr(c, "avg_pain_severity", 0) or 0),
+        ),
+        reverse=True,
+    )[:5]
+    lines = [
+        f"<b>Top Opportunities</b>  ·  <code>{html.escape(workspace_id)}</code>",
+        "━━━━━━━━━━━━━━━━━━",
+    ]
+    for idx, c in enumerate(ranked, 1):
+        strength = str(getattr(c, "evidence_strength", "weak")).lower()
+        dot = "🟢" if strength == "strong" else ("🟡" if strength == "moderate" else "⚪")
+        fresh = str(getattr(c, "freshness_status", "stale")).lower()
+        rel = getattr(c, "avg_relevance", None)
+        pain = getattr(c, "avg_pain_severity", None)
+        saved_mark = " ★" if getattr(c, "is_saved", False) else ""
+        lines.append(
+            f"{idx}. {dot} <b>{html.escape(str(c.issue_statement))}</b>{saved_mark}\n"
+            f"   <code>{html.escape(str(c.project_id))}</code> · {fresh} · "
+            f"REL <code>{'—' if rel is None else rel}</code> · PAIN <code>{'—' if pain is None else pain}</code>"
+        )
+    return "\n".join(lines)
+
+
 def handle_telegram_callback(
     notif_store: NotificationStore,
     validation_store: ValidationStore,
@@ -523,23 +827,23 @@ def handle_telegram_callback(
     user_id: str | None = None,
     command_or_data: str,
     update_id: str | None = None,
+    cluster_store: Any | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Process `/start <code>`, `/stop`, and inline button callbacks idempotently."""
+    """Process bot commands & inline button callbacks idempotently."""
     ref = now or utc_now()
     text = (command_or_data or "").strip()
 
     # 1. `/start <ONE_TIME_CODE>` links chat_id safely via hashed expiring code
     if text.startswith("/start "):
         code = text.split(" ", 1)[1].strip()
-        if not user_id:
-            return {"ok": False, "error": "user_id is required to redeem link code."}
-        prefs = notif_store.get_preferences(user_id)
+        code_hash = hash_link_code(code)
+        prefs = notif_store.get_preferences(user_id) if user_id else notif_store.find_by_link_code_hash(code_hash)
         if not prefs or not prefs.link_code_hash or not prefs.link_code_expires_at:
-            return {"ok": False, "error": "No active link code found."}
+            return {"ok": False, "error": "No active link code found. Generate a fresh code in SignalRadar."}
         if ref > prefs.link_code_expires_at:
-            return {"ok": False, "error": "Link code has expired."}
-        if not hmac.compare_digest(hash_link_code(code), prefs.link_code_hash):
+            return {"ok": False, "error": "Link code has expired. Generate a fresh code in SignalRadar."}
+        if not hmac.compare_digest(code_hash, prefs.link_code_hash):
             return {"ok": False, "error": "Invalid link code."}
 
         prefs.telegram_chat_id = str(chat_id)
@@ -549,24 +853,112 @@ def handle_telegram_callback(
         prefs.link_code_hash = None
         prefs.link_code_expires_at = None
         notif_store.upsert_preferences(prefs)
-        return {"ok": True, "action": "linked", "user_id": user_id}
+        return {
+            "ok": True,
+            "action": "linked",
+            "user_id": prefs.user_id,
+            "reply_html": (
+                "<b>Connected to SignalRadar 2.0</b>\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                f"Workspace: <code>{html.escape(prefs.workspace_id)}</code>\n"
+                "Status: 🟢 <b>Active</b>\n\n"
+                "You'll get crisp opportunity alerts with instant <b>Save</b>, <b>Dismiss</b>, and <b>Pause</b> buttons.\n\n"
+                + _format_help_html()
+            ),
+        }
 
     # All other actions require an already-linked chat_id
     prefs = notif_store.find_by_chat_id(str(chat_id))
     if not prefs:
+        if text in ("/start", "/help"):
+            return {
+                "ok": False,
+                "action": "unlinked_prompt",
+                "error": "Chat is not linked yet.",
+                "reply_html": (
+                    "<b>Welcome to SignalRadar 2.0</b>\n"
+                    "━━━━━━━━━━━━━━━━━━\n"
+                    "To link this chat:\n"
+                    "1. Open <b>/intelligence → Telegram Alerts</b>\n"
+                    "2. Click <b>Generate Link Code</b>\n"
+                    "3. Send <code>/start CODE</code> right here."
+                ),
+            }
         return {"ok": False, "error": "Chat is not linked to any SignalRadar account."}
+
+    if text == "/start":
+        return {
+            "ok": True,
+            "action": "welcome",
+            "user_id": prefs.user_id,
+            "paused": prefs.paused,
+            "reply_html": _format_status_html(prefs, notif_store) + "\n\n" + _format_help_html(),
+        }
+
+    if text == "/help":
+        return {
+            "ok": True,
+            "action": "help",
+            "user_id": prefs.user_id,
+            "paused": prefs.paused,
+            "reply_html": _format_help_html(),
+        }
+
+    if text == "/status" or text.startswith("status:"):
+        return {
+            "ok": True,
+            "action": "status",
+            "user_id": prefs.user_id,
+            "paused": prefs.paused,
+            "reply_html": _format_status_html(prefs, notif_store),
+            "toast": "Status sent below",
+        }
+
+    if text == "/digest":
+        return {
+            "ok": True,
+            "action": "digest",
+            "user_id": prefs.user_id,
+            "paused": prefs.paused,
+            "reply_html": _format_digest_html(prefs.workspace_id, cluster_store),
+        }
 
     if text == "/stop":
         prefs.enabled = False
         prefs.telegram_chat_id = None
         prefs.paused = False
         notif_store.upsert_preferences(prefs)
-        return {"ok": True, "action": "unlinked", "user_id": prefs.user_id}
+        return {
+            "ok": True,
+            "action": "unlinked",
+            "user_id": prefs.user_id,
+            "reply_html": "🔌 <b>Unlinked from SignalRadar.</b>\nYou won't receive any more alerts. You can re-link anytime in <b>/intelligence → Telegram Alerts</b>.",
+        }
 
-    if text.startswith("pause:"):
+    if text == "/pause" or text.startswith("pause:"):
         prefs.paused = True
         notif_store.upsert_preferences(prefs)
-        return {"ok": True, "action": "paused", "user_id": prefs.user_id}
+        return {
+            "ok": True,
+            "action": "paused",
+            "user_id": prefs.user_id,
+            "paused": True,
+            "toast": "Alerts paused — send /resume anytime",
+            "reply_html": "⏸ <b>Alerts paused.</b>\nTap <b>Resume alerts</b> or send <code>/resume</code> when you're ready.",
+        }
+
+    if text == "/resume" or text.startswith("resume:"):
+        prefs.paused = False
+        prefs.enabled = True
+        notif_store.upsert_preferences(prefs)
+        return {
+            "ok": True,
+            "action": "resumed",
+            "user_id": prefs.user_id,
+            "paused": False,
+            "toast": "Alerts resumed!",
+            "reply_html": "▶️ <b>Alerts resumed.</b>\nMatching signals will arrive outside your quiet hours.",
+        }
 
     if text.startswith(("save:", "dismiss:")):
         parts = text.split(":", 2)
@@ -584,11 +976,27 @@ def handle_telegram_callback(
             created_at=ref,
         )
         _, created = validation_store.record_feedback(fb)
+        cluster_synced = False
+        if cluster_store is not None and target_type_raw == "cluster":
+            try:
+                cluster_store.set_saved(target_id, action_raw == "save")
+                cluster_synced = True
+            except Exception as exc:
+                logger.warning("Could not sync cluster is_saved for %s: %s", target_id, exc)
+        toast = (
+            "Saved to SignalRadar Opportunities!"
+            if action_raw == "save"
+            else "Dismissed — thanks for the feedback!"
+        )
         return {
             "ok": True,
             "action": action_raw,
+            "target_type": target_type_raw,
             "target_id": target_id,
             "duplicate_callback": not created,
+            "cluster_synced": cluster_synced,
+            "paused": prefs.paused,
+            "toast": toast,
         }
 
     return {"ok": False, "error": "Unsupported callback command."}

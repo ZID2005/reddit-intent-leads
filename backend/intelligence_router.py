@@ -43,6 +43,7 @@ _cluster_store_override: ClusterStore | None = None
 _bundle_loader_override: Any | None = None
 _health_loader_override: Any | None = None
 _workspace_store_override: Any | None = None
+_projects_loader_override: Any | None = None
 _purge_fn_override: Any | None = None
 
 
@@ -460,6 +461,54 @@ def create_workspace(
     except Exception as exc:
         logger.error("Failed to create workspace: %s", exc)
         raise HTTPException(status_code=500, detail="Could not create workspace.")
+
+
+@router.get("/projects")
+def list_projects(
+    workspace_id: str = Query("synthetic-demo"),
+    auth_user: str = Depends(require_admin_or_verified_user),
+) -> dict[str, Any]:
+    enforce_workspace_access(auth_user, workspace_id)
+    if _projects_loader_override is not None:
+        items = _projects_loader_override(workspace_id)
+        return {"workspace_id": workspace_id, "count": len(items), "items": items}
+    try:
+        from collections import Counter
+        from supabase import create_client
+        from backend.config import SUPABASE_KEY, SUPABASE_URL
+
+        client = create_client(SUPABASE_URL, SUPABASE_KEY)
+        obs_rows = (
+            client.table("source_observations")
+            .select("project_id")
+            .eq("workspace_id", workspace_id)
+            .execute()
+            .data
+            or []
+        )
+        cluster_rows = (
+            client.table("problem_clusters")
+            .select("project_id")
+            .eq("workspace_id", workspace_id)
+            .execute()
+            .data
+            or []
+        )
+        obs_counts = Counter(r["project_id"] for r in obs_rows if r.get("project_id"))
+        cluster_counts = Counter(r["project_id"] for r in cluster_rows if r.get("project_id"))
+        all_pids = sorted(set(obs_counts.keys()) | set(cluster_counts.keys()))
+        items = [
+            {
+                "project_id": pid,
+                "observations": obs_counts.get(pid, 0),
+                "clusters": cluster_counts.get(pid, 0),
+            }
+            for pid in all_pids
+        ]
+        return {"workspace_id": workspace_id, "count": len(items), "items": items}
+    except Exception as exc:
+        logger.error("Failed to list projects: %s", exc)
+        raise HTTPException(status_code=500, detail="Could not list projects.")
 
 
 @router.get("/health")
