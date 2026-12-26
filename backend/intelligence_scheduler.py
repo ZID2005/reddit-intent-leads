@@ -38,6 +38,12 @@ from backend.intelligence.scorer_v2 import (
     GroqScorerV2,
 )
 from backend.intelligence.topic_store import ProjectTopicRecord, SupabaseTopicStore, TopicStore
+from backend.notifications.telegram_service import (
+    NotificationStore,
+    SupabaseNotificationStore,
+    TelegramDeliveryClient,
+    auto_enqueue_and_dispatch_cluster_alerts,
+)
 from backend.sources.hn_adapter import HackerNewsAdapter, SourceFetchError
 from backend.sources.observation_store import ObservationStore, SupabaseObservationStore
 from backend.sources.schema import (
@@ -74,6 +80,7 @@ class IntelligenceSchedulerState:
         self.last_scored: int = 0
         self.last_failed_retryable: int = 0
         self.last_clusters_rebuilt: int = 0
+        self.last_alerts_sent: int = 0
         self.last_error: str | None = None
 
     def set(self, **kwargs: Any) -> None:
@@ -100,6 +107,7 @@ class IntelligenceSchedulerState:
                 "last_scored": self.last_scored,
                 "last_failed_retryable": self.last_failed_retryable,
                 "last_clusters_rebuilt": self.last_clusters_rebuilt,
+                "last_alerts_sent": self.last_alerts_sent,
                 "last_error": self.last_error,
             }
 
@@ -209,6 +217,8 @@ def _run_one_target(
     se_adapter: Any | None = None,
     scorer_fn: Callable[[Any, str], Any] | None = None,
     bundle_loader: Callable[[str, str], Any] | None = None,
+    notif_store: NotificationStore | None = None,
+    telegram_client: TelegramDeliveryClient | None = None,
 ) -> dict[str, Any]:
     errors: list[str] = []
     segment = target_segment or DEFAULT_TARGET_SEGMENT
@@ -280,6 +290,7 @@ def _run_one_target(
             errors.append(f"scoring: {run.error_summary}")
 
     clusters_rebuilt = 0
+    saved: list[Any] = []
     try:
         if bundle_loader is not None:
             observations, scores_by_obs, refs_by_score = bundle_loader(workspace_id, project_id)
@@ -301,6 +312,7 @@ def _run_one_target(
                 bundles,
                 workspace_id=workspace_id,
                 project_id=project_id,
+                project_label=query,
                 existing_clusters=existing,
             )
             saved = [c_store.upsert_cluster_with_members(c, m) for c, m in built]
@@ -308,6 +320,22 @@ def _run_one_target(
     except Exception as exc:
         logger.error("Intelligence cluster rebuild failed for %s/%s: %s", workspace_id, project_id, exc)
         errors.append(f"clustering: {type(exc).__name__}")
+        saved = []
+
+    alerts_sent = 0
+    if saved and (notif_store is not None or os.getenv("TELEGRAM_BOT_TOKEN", "").strip()):
+        try:
+            active_nstore = notif_store or SupabaseNotificationStore()
+            active_tg = telegram_client or TelegramDeliveryClient()
+            alert_stats = auto_enqueue_and_dispatch_cluster_alerts(
+                saved,
+                workspace_id=workspace_id,
+                notif_store=active_nstore,
+                telegram_client=active_tg,
+            )
+            alerts_sent = int(alert_stats.get("sent", 0))
+        except Exception as exc:
+            logger.warning("Auto-alert dispatch skipped for %s/%s: %s", workspace_id, project_id, exc)
 
     return {
         "workspace_id": workspace_id,
@@ -319,6 +347,7 @@ def _run_one_target(
         "scored": scored,
         "failed_retryable": failed_retryable,
         "clusters_rebuilt": clusters_rebuilt,
+        "alerts_sent": alerts_sent,
         "errors": errors,
     }
 
@@ -334,6 +363,8 @@ def run_single_topic_refresh(
     se_adapter: Any | None = None,
     scorer_fn: Callable[[Any, str], Any] | None = None,
     bundle_loader: Callable[[str, str], Any] | None = None,
+    notif_store: NotificationStore | None = None,
+    telegram_client: TelegramDeliveryClient | None = None,
     sleep_seconds: float = INTELLIGENCE_SCORE_SLEEP_SECONDS,
     max_tokens: int = INTELLIGENCE_SCORE_MAX_TOKENS,
 ) -> dict[str, Any]:
@@ -363,6 +394,8 @@ def run_single_topic_refresh(
             se_adapter=se_adapter,
             scorer_fn=scorer_fn,
             bundle_loader=bundle_loader,
+            notif_store=notif_store,
+            telegram_client=telegram_client,
         )
         err_msg = "; ".join(res["errors"][:3]) if res["errors"] else None
         try:
@@ -386,6 +419,7 @@ def run_single_topic_refresh(
             last_scored=res["scored"],
             last_failed_retryable=res["failed_retryable"],
             last_clusters_rebuilt=res["clusters_rebuilt"],
+            last_alerts_sent=int(res.get("alerts_sent", 0)),
             last_error=err_msg,
         )
         return res
@@ -411,6 +445,8 @@ def run_intelligence_refresh(
     se_adapter: Any | None = None,
     scorer_fn: Callable[[Any, str], Any] | None = None,
     bundle_loader: Callable[[str, str], Any] | None = None,
+    notif_store: NotificationStore | None = None,
+    telegram_client: TelegramDeliveryClient | None = None,
 ) -> dict[str, Any]:
     """Run cursor-aware HN + SE -> score -> cluster across all enabled topics.
 
@@ -449,6 +485,8 @@ def run_intelligence_refresh(
                 se_adapter=se_adapter,
                 scorer_fn=scorer_fn,
                 bundle_loader=bundle_loader,
+                notif_store=notif_store,
+                telegram_client=telegram_client,
             )
             err_msg = "; ".join(res["errors"][:4]) if res["errors"] else None
             INTELLIGENCE_STATE.set(
@@ -496,6 +534,8 @@ def run_intelligence_refresh(
                 c_store=c_store,
                 scorer_fn=scorer_fn,
                 bundle_loader=bundle_loader,
+                notif_store=notif_store,
+                telegram_client=telegram_client,
             )
             err_msg = "; ".join(res["errors"][:4]) if res["errors"] else None
             INTELLIGENCE_STATE.set(
@@ -520,6 +560,7 @@ def run_intelligence_refresh(
             "scored": 0,
             "failed_retryable": 0,
             "clusters_rebuilt": 0,
+            "alerts_sent": 0,
             "errors": [],
         }
         for topic in topics:
@@ -541,6 +582,8 @@ def run_intelligence_refresh(
                 c_store=c_store,
                 scorer_fn=scorer_fn,
                 bundle_loader=bundle_loader,
+                notif_store=notif_store,
+                telegram_client=telegram_client,
             )
             totals["topics_scanned"] += 1
             totals["hn_inserted"] += res["hn_inserted"]
@@ -548,6 +591,7 @@ def run_intelligence_refresh(
             totals["scored"] += res["scored"]
             totals["failed_retryable"] += res["failed_retryable"]
             totals["clusters_rebuilt"] += res["clusters_rebuilt"]
+            totals["alerts_sent"] += int(res.get("alerts_sent", 0))
             totals["errors"].extend(res["errors"])
             if t_store is not None:
                 try:
@@ -575,6 +619,7 @@ def run_intelligence_refresh(
             last_scored=totals["scored"],
             last_failed_retryable=totals["failed_retryable"],
             last_clusters_rebuilt=totals["clusters_rebuilt"],
+            last_alerts_sent=totals["alerts_sent"],
             last_error=err_msg,
         )
         return {"status": final_status, **totals}

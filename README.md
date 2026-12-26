@@ -6,14 +6,15 @@ Evidence-backed, multi-source market intelligence and lead-discovery workspace b
 
 - **Frontend:** React 19, Vite, TypeScript, Tailwind CSS (`frontend/`)
   - Original lead-discovery workflow preserved (`/dashboard`, `/pipeline`, `/analytics`, `/saved`, `/contacts`, `/profile`)
-  - SignalRadar 2.0 Intelligence workspace (`/intelligence`: Opportunities, Signals, Alternatives, Validation, Telegram Alerts, Settings / Health)
-- **Backend API & Scheduler:** Python, FastAPI, APScheduler, slowapi (`backend/app_entry.py`, `backend/scheduler.py`)
-- **Ingestion (Phase 1, 6 & 7):** Canonical `source_observations` & `source_connections` contract, policy-gated adapters, CSV/JSON fixture importer (`backend/sources/`, `backend/import_fixture.py`), plus zero-cost live **Hacker News (Algolia API)** (`backend/sources/hn_adapter.py`, `backend/import_hn.py` with `--exact-phrase`, `--title-only`, `--min-body-chars`) and **Stack Exchange API** (`backend/sources/stackexchange_adapter.py`, `backend/import_stackexchange.py`) read-only adapters
-- **Scoring & Evidence (Phase 2):** Versioned multi-dimension Pydantic scorer (`relevance`, `pain_severity`, `urgency`, `purchase_intent` nullable + verbatim quote verification + token budget cap) via Groq (`qwen/qwen3.8-27b` default) or any OpenAI-compatible endpoint (`backend/intelligence/`, `backend/score_observations.py`)
-- **Clustering (Phase 3):** Deterministic topic/similarity clusters, duplicate copy exclusion, counterevidence, alternatives labeled as user-reported claims, save/merge/split with history (`backend/intelligence/clustering.py`, `backend/intelligence_router.py`)
-- **Validation & Alerts (Phase 4):** Consent-gated hypothesis/interview/go-no-go tracker + opt-in Telegram bot alerts with one-time hashed link codes, quiet hours, timezone, outbox dedupe, `429` retry handling, and idempotent callbacks (`backend/validation/`, `backend/notifications/`, `backend/validation_router.py`)
-- **Security & Isolation (Phase 5):** Verified Supabase Bearer JWT auth (`backend/auth_deps.py`), admin-key or JWT guards on scheduler/email-test endpoints, blocked unverified Pro self-upgrades, fail-closed usage checks, optional `TELEGRAM_WEBHOOK_SECRET`, and `workspaces` / `memberships` RLS (`005_workspaces_and_rls.sql`)
-- **Database:** Supabase PostgreSQL with versioned additive migrations in `backend/migrations/` (`000`–`005`)
+  - SignalRadar 2.0 Intelligence workspace (`/intelligence`: Opportunities, Signals, Alternatives, Validation, Telegram Alerts, Settings / Health) with **project switcher**, **dynamic per-user Tracked Topics**, and **automated refresh controls**
+- **Backend API & Scheduler:** Python, FastAPI, APScheduler, slowapi (`backend/app_entry.py`, `backend/scheduler.py`, `backend/intelligence_scheduler.py`) — runs both the legacy Reddit RSS job and the multi-topic zero-cost HN + Stack Exchange -> Phase 2 -> cluster -> auto-alert loop
+- **Ingestion (Phase 1, 6, 7 & 10):** Canonical `source_observations` & `source_connections` contract, policy-gated adapters, CSV/JSON fixture importer (`backend/sources/`, `backend/import_fixture.py`), plus zero-cost live **Hacker News (Algolia API)** (`backend/sources/hn_adapter.py`, `backend/import_hn.py` with `--exact-phrase`, `--title-only`, `--min-body-chars`) and **Stack Exchange API** (`backend/sources/stackexchange_adapter.py`, `backend/import_stackexchange.py`) read-only adapters
+- **Dynamic Multi-Topic Tracking (Phase 10):** Per-workspace `project_topics` table (`008_workspace_topics.sql`, `backend/intelligence/topic_store.py`) lets every user track multiple niches simultaneously, pause/switch focus day-to-day, and run targeted `Scan Now` refreshes with zero `.env` changes
+- **Scoring & Evidence (Phase 2):** Versioned multi-dimension Pydantic scorer (`relevance`, `pain_severity`, `urgency`, `purchase_intent` nullable + verbatim quote verification + token budget cap + `Retry-After` backoff) via Groq (`qwen/qwen3.8-27b` default) or any OpenAI-compatible endpoint (`backend/intelligence/`, `backend/score_observations.py`)
+- **Clustering (Phase 3):** Deterministic topic/similarity clusters with dynamic niche titles, duplicate copy exclusion, counterevidence, alternatives labeled as user-reported claims, save/merge/split with history (`backend/intelligence/clustering.py`, `backend/intelligence_router.py`)
+- **Validation & Telegram Alerts (Phase 4 & 9):** Consent-gated hypothesis/interview/go-no-go tracker + opt-in Telegram bot (`backend/notifications/telegram_service.py`, `backend/notifications/telegram_poller.py`) with redesigned HTML alert cards, score bars, monospace pills, live local long-polling, instant `answerCallbackQuery` toasts + in-place button state flips (`Save` -> `Saved`), bookmark sync to `/intelligence`, auto-enqueued scheduler alerts (deduped by `(cluster.id, evidence_strength)`), and interactive commands (`/status`, `/digest`, `/pause`, `/resume`, `/help`, `/stop`)
+- **Security & Isolation (Phase 5):** Verified Supabase Bearer JWT auth (`backend/auth_deps.py`), admin-key or JWT guards on scheduler/email-test endpoints, blocked unverified Pro self-upgrades, fail-closed usage checks, `TELEGRAM_WEBHOOK_SECRET`, and `workspaces` / `memberships` RLS (`20/20` public tables RLS-locked)
+- **Database:** Supabase PostgreSQL with versioned additive migrations in `backend/migrations/` (`000`–`008`)
 
 ## Environment Variables (Backend `.env`)
 
@@ -27,7 +28,9 @@ Optional:
 - `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` (optional OpenAI-compatible provider override)
 - `SCHEDULER_ADMIN_KEY` (optional admin key for `POST /api/scheduler/run`, `/config`, and `/api/auth/email/test`)
 - `TELEGRAM_BOT_TOKEN` (server-side only; runs in mock mode when unset)
-- `TELEGRAM_WEBHOOK_SECRET` (recommended for webhook verification via `X-Telegram-Bot-Api-Secret-Token`)
+- `TELEGRAM_POLLING_ENABLED` (default `true`; auto-skips if a public webhook URL is configured)
+- `TELEGRAM_WEBHOOK_SECRET` (required header verification via `X-Telegram-Bot-Api-Secret-Token` in webhook mode)
+- `INTELLIGENCE_SCHEDULER_ENABLED` (default `true`), `INTELLIGENCE_INTERVAL_HOURS` (default `12`), `INTELLIGENCE_QUERY` (fallback if no `project_topics` rows exist), `INTELLIGENCE_SE_SITE` (default `pm`)
 - `RESEND_API_KEY`, `RESEND_FROM_EMAIL`
 - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` (deferred until billing is activated)
 - `SCHEDULER_API_PORT` (default `8000`), `APP_ENV` (default `development`), `ALLOWED_ORIGINS`
@@ -39,8 +42,8 @@ Frontend (`frontend/.env`):
 ## Local Workflows
 
 ```bash
-# Backend deps & server
-pip install -r backend/requirements.txt
+# Backend deps & server (root requirements.txt includes backend/requirements.txt)
+pip install -r requirements.txt
 python -m backend.app_entry
 
 # Replayable synthetic import, zero-cost live HN / Stack Exchange imports & v2 scoring
@@ -66,6 +69,7 @@ python -m pytest -v
 6. `005_workspaces_and_rls.sql` — `workspaces`, `memberships` (seeds `synthetic-demo`)
 7. `006_add_hacker_news_source.sql` — adds `'hacker_news'` to `source_type` check constraints
 8. `007_add_stack_exchange_source.sql` — adds `'stack_exchange'` to `source_type` check constraints
+9. `008_workspace_topics.sql` — `project_topics` for dynamic per-user / multi-niche tracking (seeds `synthetic-demo / design-approvals`)
 
 ## Known Limitations
 

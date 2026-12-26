@@ -310,10 +310,20 @@ def summarize_cluster(
     return updated, members
 
 
-def _derive_issue_statement(bundles: list[ScoredObservationBundle], topic_label: str | None) -> str:
-    """Pick a concise, grounded issue statement from the topic or strongest supporting item."""
-    if topic_label and topic_label not in ("general_discussion", "unknown"):
-        pretty = topic_label.replace("_", " ").strip().capitalize()
+def _derive_issue_statement(
+    bundles: list[ScoredObservationBundle],
+    topic_label: str | None,
+    project_label: str | None = None,
+    project_id: str | None = None,
+) -> str:
+    """Pick a concise, grounded issue statement from topic, project label, or top observation."""
+    generic = {"", "general_discussion", "unknown", "default"}
+    norm_topic = (topic_label or "").strip().lower()
+    norm_proj_slug = _slugify(project_id) if project_id else ""
+    if project_label and (norm_topic in generic or norm_topic == norm_proj_slug):
+        return f"Recurring friction around {project_label.strip().lower()}"
+    if norm_topic not in generic:
+        pretty = norm_topic.replace("_", " ").strip().capitalize()
         return f"Recurring friction around {pretty.lower()}"
     supporting = [b for b in bundles if not b.observation.is_duplicate_content and not b.score.is_counterevidence]
     ranked = sorted(
@@ -323,6 +333,8 @@ def _derive_issue_statement(bundles: list[ScoredObservationBundle], topic_label:
     )
     if ranked and ranked[0].observation.title:
         return ranked[0].observation.title
+    if project_label:
+        return f"Recurring friction around {project_label.strip().lower()}"
     return "Emerging recurring customer issue"
 
 
@@ -331,6 +343,7 @@ def build_clusters(
     *,
     workspace_id: str = "default",
     project_id: str = "default",
+    project_label: str | None = None,
     existing_clusters: dict[str, ProblemClusterRecord] | None = None,
     similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
     min_relevance: int = MIN_RELEVANCE_FOR_CLUSTER,
@@ -388,7 +401,12 @@ def build_clusters(
                 workspace_id=workspace_id,
                 project_id=project_id,
                 cluster_key=key,
-                issue_statement=_derive_issue_statement(member_bundles, group_topics.get(key)),
+                issue_statement=_derive_issue_statement(
+                    member_bundles,
+                    group_topics.get(key),
+                    project_label=project_label,
+                    project_id=project_id,
+                ),
                 created_at=ref_time,
                 updated_at=ref_time,
             )

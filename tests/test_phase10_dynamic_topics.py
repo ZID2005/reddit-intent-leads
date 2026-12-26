@@ -132,3 +132,62 @@ def test_scheduler_loops_only_enabled_topics(monkeypatch):
     assert t_store.get_topic(t1.id).last_status == "ok"
     assert t_store.get_topic(t2.id).last_status == "ok"
     assert t_store.get_topic(t_paused.id).last_status == "never"
+
+
+def test_dynamic_cluster_title_and_auto_alert_dispatch():
+    from datetime import datetime, timezone
+    from backend.intelligence.clustering import ProblemClusterRecord, _derive_issue_statement
+    from backend.notifications.telegram_service import (
+        InMemoryNotificationStore,
+        NotificationPreferences,
+        TelegramDeliveryClient,
+        auto_enqueue_and_dispatch_cluster_alerts,
+    )
+
+    # Dynamic niche title overrides generic/project-matching topic slugs
+    assert (
+        _derive_issue_statement([], "invoice_chasing", project_label="invoice chasing", project_id="invoice-chasing")
+        == "Recurring friction around invoice chasing"
+    )
+    assert (
+        _derive_issue_statement([], "general_discussion", project_label="flaky tests", project_id="flaky-tests")
+        == "Recurring friction around flaky tests"
+    )
+
+    # Auto-enqueue & dispatch sends once and dedupes on repeated rebuilds
+    nstore = InMemoryNotificationStore()
+    nstore.upsert_preferences(
+        NotificationPreferences(
+            user_id="u1",
+            workspace_id="ws-a",
+            enabled=True,
+            paused=False,
+            telegram_chat_id="12345",
+            quiet_hours_start=None,
+            quiet_hours_end=None,
+        )
+    )
+    cluster = ProblemClusterRecord(
+        id="cl-1",
+        workspace_id="ws-a",
+        project_id="invoice-chasing",
+        cluster_key="topic:invoice_chasing",
+        issue_statement="Recurring friction around invoice chasing",
+        independent_count=4,
+        duplicate_count=0,
+        counterevidence_count=0,
+        avg_relevance=90,
+        avg_pain_severity=80,
+        avg_urgency=70,
+        avg_purchase_intent=85,
+        evidence_strength="strong",
+        freshness_status="fresh",
+        mentioned_alternatives=["spreadsheets"],
+    )
+    client = TelegramDeliveryClient(bot_token="")
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+    first = auto_enqueue_and_dispatch_cluster_alerts([cluster], workspace_id="ws-a", notif_store=nstore, telegram_client=client, now=now)
+    second = auto_enqueue_and_dispatch_cluster_alerts([cluster], workspace_id="ws-a", notif_store=nstore, telegram_client=client, now=now)
+    assert first["enqueued"] == 1 and first["sent"] == 1
+    assert second["enqueued"] == 0 and second["sent"] == 0
+

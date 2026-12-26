@@ -223,6 +223,10 @@ class NotificationStore(ABC):
         ...
 
     @abstractmethod
+    def list_workspace_preferences(self, workspace_id: str) -> list[NotificationPreferences]:
+        ...
+
+    @abstractmethod
     def enqueue_outbox(self, item: NotificationOutboxItem) -> tuple[NotificationOutboxItem, bool]:
         """Insert idempotently on (user_id, signal_key). Returns (item, created_new)."""
 
@@ -267,6 +271,13 @@ class InMemoryNotificationStore(NotificationStore):
             if p.link_code_hash and hmac.compare_digest(p.link_code_hash, code_hash):
                 return p.model_copy(deep=True)
         return None
+
+    def list_workspace_preferences(self, workspace_id: str) -> list[NotificationPreferences]:
+        return [
+            p.model_copy(deep=True)
+            for p in self._prefs.values()
+            if p.workspace_id == workspace_id and p.enabled and not p.paused and p.telegram_chat_id
+        ]
 
     def enqueue_outbox(self, item: NotificationOutboxItem) -> tuple[NotificationOutboxItem, bool]:
         key = (item.user_id, item.signal_key)
@@ -351,6 +362,21 @@ class SupabaseNotificationStore(NotificationStore):
             .execute()
         )
         return NotificationPreferences.model_validate(resp.data[0]) if resp.data else None
+
+    def list_workspace_preferences(self, workspace_id: str) -> list[NotificationPreferences]:
+        resp = (
+            self._client.table(PREFS_TABLE)
+            .select("*")
+            .eq("workspace_id", workspace_id)
+            .eq("enabled", True)
+            .eq("paused", False)
+            .execute()
+        )
+        return [
+            NotificationPreferences.model_validate(row)
+            for row in (resp.data or [])
+            if row.get("telegram_chat_id")
+        ]
 
     def enqueue_outbox(self, item: NotificationOutboxItem) -> tuple[NotificationOutboxItem, bool]:
         try:
@@ -745,6 +771,83 @@ def dispatch_pending_outbox(
             stats["terminal"] += 1
 
     return stats
+
+
+def auto_enqueue_and_dispatch_cluster_alerts(
+    clusters: list[Any],
+    *,
+    workspace_id: str,
+    notif_store: NotificationStore,
+    telegram_client: TelegramDeliveryClient,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Queue & deliver matching rebuilt opportunity clusters to linked workspace users.
+
+    Dedupe key uses `(cluster.id, evidence_strength)` so users receive one alert per
+    opportunity (and at most one follow-up if evidence upgrades e.g. weak -> strong).
+    """
+    summary = {"enqueued": 0, "sent": 0, "skipped_quiet_hours": 0, "skipped_paused": 0}
+    if not clusters:
+        return summary
+
+    subscribers = notif_store.list_workspace_preferences(workspace_id)
+    if not subscribers:
+        return summary
+
+    for prefs in subscribers:
+        user_queued = False
+        for c in clusters:
+            strength = str(
+                c.evidence_strength.value if hasattr(c.evidence_strength, "value") else c.evidence_strength
+            )
+            freshness = str(
+                c.freshness_status.value if hasattr(c.freshness_status, "value") else c.freshness_status
+            )
+            category = "buying_intent" if (c.avg_purchase_intent or 0) >= 60 else "pain_point"
+            if not matches_preferences(
+                prefs,
+                category=category,
+                relevance=c.avg_relevance,
+                purchase_intent=c.avg_purchase_intent,
+            ):
+                continue
+
+            card_html = format_opportunity_alert_html(
+                title=c.issue_statement,
+                project_id=c.project_id,
+                strength=strength,
+                freshness=freshness,
+                independent_count=int(getattr(c, "independent_count", 0) or 0),
+                duplicate_count=int(getattr(c, "duplicate_count", 0) or 0),
+                counterevidence_count=int(getattr(c, "counterevidence_count", 0) or 0),
+                relevance=c.avg_relevance,
+                pain=c.avg_pain_severity,
+                urgency=c.avg_urgency,
+                purchase_intent=c.avg_purchase_intent,
+                alternatives=list(getattr(c, "mentioned_alternatives", None) or []),
+                header="Auto-detected SignalRadar Opportunity",
+            )
+            item = NotificationOutboxItem(
+                workspace_id=workspace_id,
+                user_id=prefs.user_id,
+                signal_key=f"cluster:{c.id}:{strength}",
+                target_type="cluster",
+                target_id=c.id,
+                summary_text=card_html,
+                status=OutboxStatus.PENDING,
+            )
+            _, created = notif_store.enqueue_outbox(item)
+            if created:
+                summary["enqueued"] += 1
+                user_queued = True
+
+        if user_queued:
+            stats = dispatch_pending_outbox(notif_store, telegram_client, user_id=prefs.user_id, now=now)
+            summary["sent"] += stats.get("sent", 0)
+            summary["skipped_quiet_hours"] += stats.get("skipped_quiet_hours", 0)
+            summary["skipped_paused"] += stats.get("skipped_paused", 0)
+
+    return summary
 
 
 def _format_status_html(prefs: NotificationPreferences, notif_store: NotificationStore) -> str:

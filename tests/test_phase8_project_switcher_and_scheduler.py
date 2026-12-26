@@ -18,7 +18,9 @@ from backend.intelligence.schema import (
 )
 from backend.intelligence.score_store import InMemoryScoreStore
 from backend.intelligence.scorer_v2 import ScoringResult
+from backend.intelligence.topic_store import InMemoryTopicStore
 from backend.intelligence_scheduler import INTELLIGENCE_STATE, run_intelligence_refresh
+from backend.notifications.telegram_service import InMemoryNotificationStore, TelegramDeliveryClient
 from backend.scheduler import app as scheduler_app
 from backend.sources.hn_adapter import SourceFetchError
 from backend.sources.observation_store import InMemoryObservationStore
@@ -167,6 +169,9 @@ def test_run_intelligence_refresh_fetches_scores_clusters_and_handles_partial_er
         se_adapter=se,
         scorer_fn=_fake_scorer,
         bundle_loader=_bundle_loader,
+        topic_store=InMemoryTopicStore(),
+        notif_store=InMemoryNotificationStore(),
+        telegram_client=TelegramDeliveryClient(bot_token=""),
     )
     assert result["status"] == "ok"
     assert result["hn_inserted"] == 1
@@ -199,6 +204,9 @@ def test_run_intelligence_refresh_fetches_scores_clusters_and_handles_partial_er
         se_adapter=failing_se,
         scorer_fn=_fake_scorer,
         bundle_loader=_bundle_loader,
+        topic_store=InMemoryTopicStore(),
+        notif_store=InMemoryNotificationStore(),
+        telegram_client=TelegramDeliveryClient(bot_token=""),
     )
     assert result2["status"] == "partial"
     assert hn2.seen_cursors == ["1001"]
